@@ -55,7 +55,8 @@
 		 (:file "atlas")
 		 (:file "NOT-alfosc")
 		 (:file "eso-ntt-emmi+susi")
-		 
+		 (:file "ztf")
+
 		 (:file "misc-unhandled-cameras")
 		 ))
    ;;

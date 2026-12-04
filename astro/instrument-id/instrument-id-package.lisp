@@ -298,6 +298,9 @@
    #:eso-ntt-emmi-bimg-tek1024/reduced
 
    ;;
+   ;; ZTF (Zwicky Transient Facility)
+   #:ztf-quadrant
+   ;;
    #:generic-onechip
    #:add-generic-headers-using-template
    ;;  
