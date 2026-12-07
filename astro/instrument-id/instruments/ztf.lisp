@@ -79,11 +79,11 @@
     (when (or (not filter) (not (stringp filter)) (< (length filter) 1))
       (error "FILTER keyword not found in ZTF image ~A" fits-file))
     ;; ZTF filters: ZTF_g, ZTF_r, ZTF_i
-    (cond ((or (equalp filter "ZTF_g") (equalp filter "g"))
+    (cond ((or (equalp filter "ZTF_g") (equalp filter "ZTF g") (equalp filter "g")) 
            :gsdss) ;; ZTF g is close to SDSS g
-          ((or (equalp filter "ZTF_r") (equalp filter "r"))
+          ((or (equalp filter "ZTF_r") (equalp filter "ZTF r") (equalp filter "r"))
            :rsdss) ;; ZTF r is close to SDSS r
-          ((or (equalp filter "ZTF_i") (equalp filter "i"))
+          ((or (equalp filter "ZTF_i") (equalp filter "ZTF i") (equalp filter "i"))
            :isdss) ;; ZTF i is close to SDSS i
           (t NIL))))
 
