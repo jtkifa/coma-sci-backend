@@ -40,6 +40,7 @@ services:
       - /data/data2/Observing-Data/HALE_BOPP/reduced:/data2/Observing-Data/HALE_BOPP/reduced:ro
       - /data/data2/Observing-Data/OBSERVATORIES/HCT-HFOSC:/data2/Observing-Data/OBSERVATORIES/HCT-HFOSC:ro
       - /data/ztf:/data/ztf:ro
+      - /data/decam:/data/decam:ro
       # - /data/staging:/data/staging
       # - /data/CDROMS/VALIDATED:/data/CDROMS/VALIDATED
       # - /data/atlas/obj:/data/atlas/obj
