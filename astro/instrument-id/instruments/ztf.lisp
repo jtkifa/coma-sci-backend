@@ -154,6 +154,13 @@
 ;; ZTF has calibrated zeropoints in header
 ;; MAGZP includes color term correction; ZPMED/ZPAVG are direct comparisons
 ;; Use ZPMED for general photometry without color corrections
+;;
+;; IPAC zeropoints (MAGZP, ZPMED, ZPAVG) are for the TOTAL counts (DN) in the
+;; exposure, mag = ZPMED - 2.5 log10(DN), NOT per second as ATLAS's MAGZPT is.
+;; Check: on a 30s quadrant, the header 5-sigma MAGLIM (20.86) is reproduced
+;; from the sky noise only with the whole-exposure reading (20.87); a per-second
+;; reading gives 24.56.  Treating it as per second made every ZTF magnitude
+;; 2.5 log10(30) = 3.69 mag too faint.
 (defmethod get-calibrated-zeropoint-for-instrument
     ((inst ztf-quadrant) fits-file
      &key extension
@@ -172,14 +179,14 @@
          (exptime  (get-exptime-for-instrument inst fits-file)))
     ;;
     (when (and zpmed gain exptime)
-      ;; ZPMED is zeropoint in ADU/sec units (no color term)
+      ;; ZPMED is zeropoint in ADU for the whole exposure (no color term)
       (let ((zp zpmed))
-        ;; convert to electrons if requested
+        ;; convert to electrons if requested: ZP_e = ZP_adu + 2.5 log(gain)
         (when (eq flux-units :electrons)
           (incf zp (* +2.5d0 (log gain 10))))
-        ;; convert to whole exposure if requested
-        (when (eq exposure :exptime)
-          (incf zp (* +2.5d0 (log exptime 10))))
+        ;; convert to one second if requested: ZP_1s = ZP_exptime - 2.5 log(exptime)
+        (when (eq exposure :one-second)
+          (decf zp (* +2.5d0 (log exptime 10))))
         ;;
         (values zp zp-err)))))
 
