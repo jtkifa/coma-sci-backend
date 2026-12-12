@@ -87,14 +87,27 @@
   (mapcar (lambda (def) (slot-value def 'sb-pcl::name))
 	  (sb-mop:class-slots (class-of wcs-struct))))
 
-#-sbcl ;; for non-sbcl we can't do MOP on structs
+(defun %hashify-wcs-ctypes (wcs h)
+  "Set CTYPE1, CTYPE2 in hash H for WCS.  Subtypes are tested first."
+  (multiple-value-bind (ctype1 ctype2)
+      (cond ((typep wcs 'wcs:wcs-radec-zpn)     (values "RA---ZPN" "DEC--ZPN"))
+	    ((typep wcs 'wcs:wcs-radec-tan-sip) (values "RA---TAN-SIP" "DEC--TAN-SIP"))
+	    ((typep wcs 'wcs:wcs-radec-tan-tpv) (values "RA---TPV" "DEC--TPV"))
+	    ((typep wcs 'wcs:wcs-radec-tan)     (values "RA---TAN" "DEC--TAN"))
+	    ((typep wcs 'wcs:wcs-radec-sin)     (values "RA---SIN" "DEC--SIN")))
+    (when ctype1
+      (setf (gethash "CTYPE1" h) ctype1
+	    (gethash "CTYPE2" h) ctype2))))
+
+#-sbcl ;; for non-sbcl we can't do MOP on structs, so name the slots;
+       ;; the keys are the slot names, as the SBCL version gives
 (defun hashify-wcs (wcs)
   (let ((h (make-hash-table :test 'equalp)))
     (setf (gethash "TYPE" h) "WCS") ;; the JSON object type
     (setf (gethash "WCS-TYPE" h)
 	  (string-upcase (format nil "~A" (type-of wcs))))
+    (%hashify-wcs-ctypes wcs h)
     (when (typep wcs 'wcs:wcs-2d)
-      (setf (gethash "CTYPE2" h) (wcs:wcs-2d-crval1 wcs))
       (setf (gethash "CRVAL1" h) (wcs:wcs-2d-crval1 wcs))
       (setf (gethash "CRVAL2" h) (wcs:wcs-2d-crval2 wcs))
       (setf (gethash "CRPIX1" h) (wcs:wcs-2d-crpix1 wcs))
@@ -104,39 +117,17 @@
       (setf (gethash "CD2_1" h) (wcs:wcs-2d-cd2_1 wcs))
       (setf (gethash "CD2_2" h) (wcs:wcs-2d-cd2_2 wcs))
       (setf (gethash "EQUINOX" h) (wcs:wcs-2d-equinox wcs)))
-    (when (typep wcs 'wcs-tan)
-      (setf (gethash "CTYPE1" h) "RA---TAN")
-      (setf (gethash "CTYPE1" h) "DEC--TAN"))
-    (when (typep wcs 'wcs-sin)
-      (setf (gethash "CTYPE1" h) "RA---SIN")
-      (setf (gethash "CTYPE1" h) "DEC--SIN"))
-    ;; in case it is TANTPV
-    (when (typep wcs 'wcs:wcs-radec-tan-pv)
-      (setf (gethash "CTYPE1" h) "RA---TAN")
-      (setf (gethash "CTYPE1" h) "DEC--TAN")
-      (setf (gethash "PV1VEC" h) (wcs:wcs-radec-tan-pv-pv1vec wcs))
-      (setf (gethash "PV2VEC" h) (wcs:wcs-radec-tan-pv-pv2vec wcs)))
-    ;; in case it is TAN-TPV
     (when (typep wcs 'wcs:wcs-radec-tan-tpv)
-      (setf (gethash "CTYPE1" h) "RA---TPV")
-      (setf (gethash "CTYPE1" h) "DEC--TPV")
       (setf (gethash "PV1VEC" h) (wcs:wcs-radec-tan-tpv-pv1vec wcs))
       (setf (gethash "PV2VEC" h) (wcs:wcs-radec-tan-tpv-pv2vec wcs)))
-    ;; in case it is TAN-SIP
     (when (typep wcs 'wcs:wcs-radec-tan-sip)
-      (setf (gethash "CTYPE1" h) "RA---TAN-SIP")
-      (setf (gethash "CTYPE1" h) "DEC--TAN-SIP")
       (setf (gethash "A" h) (wcs:wcs-radec-tan-sip-a wcs))
       (setf (gethash "B" h) (wcs:wcs-radec-tan-sip-b wcs))
       (setf (gethash "AP" h) (wcs:wcs-radec-tan-sip-ap wcs))
       (setf (gethash "BP" h) (wcs:wcs-radec-tan-sip-bp wcs)))
-    ;; in case it is TAN-ZPN
     (when (typep wcs 'wcs:wcs-radec-zpn)
-      (setf (gethash "CTYPE1" h) "RA---ZPN")
-      (setf (gethash "CTYPE1" h) "DEC--ZPN")
       (setf (gethash "NP" h) (wcs:wcs-radec-zpn-np wcs))
       (setf (gethash "PVEC" h) (wcs:wcs-radec-zpn-pvec wcs)))
-    ;;
     h))
 
 
@@ -147,7 +138,7 @@
   (let ((crval1 (dblf (or (gethash "CRVAL1" json-hash) 0d0)))
 	(crval2 (dblf (or (gethash "CRVAL2" json-hash) 0d0)))
 	(crpix1 (dblf (or (gethash "CRPIX1" json-hash) 0d0)))
-	(crpix2 (dblf (or (gethash "CRPIX1" json-hash) 0d0)))
+	(crpix2 (dblf (or (gethash "CRPIX2" json-hash) 0d0)))
 	(cd1_1  (dblf (or (gethash "CD1_1" json-hash) 0d0)))
 	(cd1_2  (dblf (or (gethash "CD1_2" json-hash) 0d0)))
 	(cd2_1  (dblf (or (gethash "CD2_1" json-hash) 0d0)))
@@ -194,25 +185,14 @@
     (setf (gethash "TYPE" h) "WCS") ;; the JSON object type
     (setf (gethash "WCS-TYPE" h)
 	  (string-upcase (format nil "~A" (type-of wcs))))
-    (cond ((typep wcs 'wcs:wcs-radec-zpn)
-	   (setf  (gethash "CTYPE1" h) "RA---ZPN")
-	   (setf  (gethash "CTYPE2" h) "DEC--ZPN"))
-	  ((typep wcs 'wcs:wcs-radec-tan-sip)
-	   (setf  (gethash "CTYPE1" h) "RA---TAN-SIP")
-	   (setf  (gethash "CTYPE2" h) "DEC--TAN-SIP"))
-	  ((typep wcs 'wcs:wcs-radec-tan-tpv)
-	   (setf  (gethash "CTYPE1" h) "RA---TPV")
-	   (setf  (gethash "CTYPE2" h) "DEC--TPV"))
-	  ((typep wcs 'wcs:wcs-radec-tan)
-	   (setf  (gethash "CTYPE1" h) "RA---TAN")
-	   (setf  (gethash "CTYPE2" h) "DEC--TAN"))
-	  ((typep wcs 'wcs:wcs-radec-sin)
-	   (setf  (gethash "CTYPE1" h) "RA---SIN")
-	   (setf  (gethash "CTYPE2" h) "DEC--SIN")))
+    (%hashify-wcs-ctypes wcs h)
     (loop for sname in slot-names
 	  for value = (slot-value wcs sname)
 	  for key  = (string-upcase (format nil "~A" sname))
-	  do (setf (gethash key h) value))
+	  ;; LONPOLE is left out: COMA never sees a non-default one, and
+	  ;; clients do not expect the key (the #-sbcl version omits it too)
+	  unless (equal key "LONPOLE")
+	    do (setf (gethash key h) value))
     h))
 
 

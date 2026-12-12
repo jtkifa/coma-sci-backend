@@ -7,7 +7,9 @@
 			    &key (aperture 20) (max-mag 22))
   (terapix:run-sextractor fits-file 
 			  :output-catalog "sex_validate_phot_calib.cat"
-			  :phot-apertures (list aperture))
+			  :phot-apertures (list aperture)
+			  ;; no cosmic flagging - see *FLAG-COSMIC-RAYS* in phot-calib.lisp
+			  :flag-cosmic-rays nil)
   
   (multiple-value-bind (ra0 dec0 radius)
       (%get-fits-bounds fits-file)

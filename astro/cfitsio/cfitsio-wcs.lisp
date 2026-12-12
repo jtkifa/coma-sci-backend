@@ -102,6 +102,7 @@ not being the first pixel of the image"
 	;;
 	(equinox (or (read-fits-header ff  "EQUINOX")
 		     2000d0))
+	(lonpole (read-fits-header ff "LONPOLE")) ;; LATPOLE has no effect on zenithal
 	;;
 	;; grab alternative wcs representation too
 	(cdelt1 (read-fits-header ff  "CDELT1"))
@@ -208,18 +209,23 @@ not being the first pixel of the image"
 	   (setf (wcs-2d-cd2_1 wcs) (* 1d0 cd2_1))
 	   (setf (wcs-2d-cd2_2 wcs) (* 1d0 cd2_2))
 	   (setf (wcs-2d-equinox wcs) (* 1d0 equinox))
+	   (setf (wcs-2d-lonpole wcs) (when (realp lonpole) (float lonpole 1d0)))
 	   ;;
 	   (values wcs radec-reversed)))))
   
 
-;; get the PV1,2 vectors returning (VALUES PV1-VEC PV2-VEC)
+;; get the PV1,2 vectors returning (VALUES PV1-VEC PV2-VEC), or NIL for
+;; an axis with no PV headers.  Missing PVk_1 is 1 and others 0, the
+;; TPV defaults.
 (defun %get-pv-vectors-for-wcs-radec-tan (ff)
   (declare (type fits-file ff))
   ;;
   (flet ((get-pvec (k)
 	   (loop
-	     with pvec = (make-array  100 :element-type
-				      'double-float :initial-element 0d0)
+	     with pvec = (let ((v (make-array  100 :element-type
+					      'double-float :initial-element 0d0)))
+			   (setf (aref v 1) 1d0) ;; TPV default for PVk_1
+			   v)
 	     with biggest-i = nil
 	     for i below (length pvec)
 	     for header = (format nil "PV~D_~D" k i)
@@ -411,12 +417,29 @@ not being the first pixel of the image"
 		  key)))))
 
 
+;; is KEY a SIP distortion coefficient, like A_3_0 or BP_0_12?  The
+;; SIP convention sets no highest order, so any digits are allowed.
+;; https://fits.gsfc.nasa.gov/registry/sip/SIP_distortion_v1_0.pdf
+(defun %sip-coefficient-key-p (key)
+  (declare (type string key))
+  (let ((prefix (find-if (lambda (p) (eql (search p key) 0))
+			 '("AP_" "BP_" "A_" "B_")))) ;; longest first
+    (when prefix
+      (let* ((rest (subseq key (length prefix)))
+	     (us (position #\_ rest)))
+	(flet ((all-digits-p (str)
+		 (and (plusp (length str)) (every #'digit-char-p str))))
+	  (and us
+	       (all-digits-p (subseq rest 0 us))
+	       (all-digits-p (subseq rest (1+ us)))))))))
+
 ;; test if a function is a WCS header
 (defun wcs-header-p (key)
   "Test if KEY is a WCS header, in a mostly rigorous manner, returning NIL or KEY"
   (declare (type string key))
   (or (find key '("RADECSYS" "WCSAXES" 
-		  "A_ORDER" "B_ORDER" "AP_ORDER" "BP_ORDER")
+		  "A_ORDER" "B_ORDER" "AP_ORDER" "BP_ORDER"
+		  "A_DMAX" "B_DMAX")
 	    :test 'equalp)
       ;; headers that may have a 'alternate' suffix A-Z but don't have digits
       (some (lambda (prefix) (%prefix+num? prefix key nil t))
@@ -431,12 +454,9 @@ not being the first pixel of the image"
       ;; headers that must have digits, but can't have a A-Z suffix
       (some (lambda (prefix) (%prefix+num? prefix key t nil))
 	    ;; https://fits.gsfc.nasa.gov/registry/zpxwcs/zpx-hdr.txt
-	    '("WAT0_"  "WAT1_"  "WAT2_"
-	      ;; https://fits.gsfc.nasa.gov/registry/sip/sipsample.txt
-	      "A_0_" "A_1_"    "A_2_" "A_3_"
-	      "B_0_" "B_1_"    "B_2_" "B_3_"
-	      "AP_0_" "AP_1_"  "AP_2_" "AP_3_"
-	      "BP_0_" "BP_1_"  "BP_2_" "BP_3_"))))
+	    '("WAT0_"  "WAT1_"  "WAT2_"))
+      ;; SIP coefficients, of any order
+      (and (%sip-coefficient-key-p key) key)))
 
 
 	
@@ -503,15 +523,19 @@ of structure"))
 				 
   (cf:write-fits-header fits-file "CTYPE1" ctype1)
   (cf:write-fits-header fits-file "CTYPE2" ctype2)
-  (cf:write-fits-header fits-file "CRVAL1" (wcs-radec-tan-crval1 wcs))
-  (cf:write-fits-header fits-file "CRVAL2" (wcs-radec-tan-crval2 wcs))
-  (cf:write-fits-header fits-file "CRPIX1" (wcs-radec-tan-crpix1 wcs))
-  (cf:write-fits-header fits-file "CRPIX2" (wcs-radec-tan-crpix2 wcs))
-  (cf:write-fits-header fits-file "CD1_1" (wcs-radec-tan-cd1_1 wcs))
-  (cf:write-fits-header fits-file "CD1_2" (wcs-radec-tan-cd1_2 wcs))
-  (cf:write-fits-header fits-file "CD2_1" (wcs-radec-tan-cd2_1 wcs))
-  (cf:write-fits-header fits-file "CD2_2" (wcs-radec-tan-cd2_2 wcs))
-  (cf:write-fits-header fits-file "EQUINOX" (wcs-radec-tan-equinox wcs))
+  (cf:write-fits-header fits-file "CRVAL1" (wcs-2d-crval1 wcs))
+  (cf:write-fits-header fits-file "CRVAL2" (wcs-2d-crval2 wcs))
+  (cf:write-fits-header fits-file "CRPIX1" (wcs-2d-crpix1 wcs))
+  (cf:write-fits-header fits-file "CRPIX2" (wcs-2d-crpix2 wcs))
+  (cf:write-fits-header fits-file "CD1_1" (wcs-2d-cd1_1 wcs))
+  (cf:write-fits-header fits-file "CD1_2" (wcs-2d-cd1_2 wcs))
+  (cf:write-fits-header fits-file "CD2_1" (wcs-2d-cd2_1 wcs))
+  (cf:write-fits-header fits-file "CD2_2" (wcs-2d-cd2_2 wcs))
+  (cf:write-fits-header fits-file "EQUINOX" (wcs-2d-equinox wcs))
+  ;; LONPOLE only when not the default, which NIL means
+  (if (wcs-2d-lonpole wcs)
+      (cf:write-fits-header fits-file "LONPOLE" (wcs-2d-lonpole wcs))
+      (cf:delete-fits-header fits-file "LONPOLE"))
   ;; delete the unwanted oldstyle headers
   (cf:delete-fits-header fits-file "CDELT1")
   (cf:delete-fits-header fits-file "CDELT2")
@@ -540,8 +564,13 @@ of structure"))
 	     (loop for pv across pv-vec
 		   for i from 0
 		   for header = (format nil "PV~D_~D" k i)
-		   when (not (zerop pv))
-		     do (cf:write-fits-header ff header pv))))
+		   ;; PVk_1 defaults to 1, so a 0 must be written; it is
+		   ;; always written, as WCSLIB does not apply the default
+		   when (or (not (zerop pv)) (= i 1))
+		     do (cf:write-fits-header ff header pv))
+	     ;; a vector too short to hold PVk_1 means its default, 1
+	     (when (< (length pv-vec) 2)
+	       (cf:write-fits-header ff (format nil "PV~D_1" k) 1d0))))
       (do-one-pv 1 (wcs-radec-tan-tpv-pv1vec wcs))
       (do-one-pv 2 (wcs-radec-tan-tpv-pv2vec wcs)))))
 

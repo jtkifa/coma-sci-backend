@@ -19,7 +19,7 @@
    #:wcs-2d-crpix1 #:wcs-2d-crpix2
    #:wcs-2d-cd1_1  #:wcs-2d-cd1_2
    #:wcs-2d-cd2_1  #:wcs-2d-cd2_2
-   #:wcs-2d-equinox
+   #:wcs-2d-equinox #:wcs-2d-lonpole
    ;;
    #:wcs-radec-tan #:make-wcs-radec-tan #:wcs-radec-tan-p
    #:wcs-radec-tan-crval1 #:wcs-radec-tan-crval2
@@ -35,9 +35,7 @@
    #:wcs-radec-sin-cd2_1  #:wcs-radec-sin-cd2_2
    #:wcs-radec-sin-equinox
    ;;
-   ;; FIXME - we define SIP but don't do any math with them
    #:sip-cor #:sip-cor-p #:make-sip-cor #:sip-cor-order #:sip-cor-matrix
-   #:sip-cor-a #:sip-cor-ap #:sip-cor-ab #:sip-cor-bp
    #:wcs-radec-tan-sip #:make-wcs-radec-tan-sip #:wcs-radec-tan-sip-p
    #:wcs-radec-tan-sip-crval1 #:wcs-radec-tan-sip-crval2
    #:wcs-radec-tan-sip-crpix1 #:wcs-radec-tan-sip-crpix2
@@ -51,7 +49,6 @@
    #:wcs-radec-tan-tpv-crpix1 #:wcs-radec-tan-tpv-crpix2
    #:wcs-radec-tan-tpv-cd1_1  #:wcs-radec-tan-tpv-cd1_2
    #:wcs-radec-tan-tpv-cd2_1  #:wcs-radec-tan-tpv-cd2_2
-   #:wcs-radec-tan-tpv-np
    #:wcs-radec-tan-tpv-pv1vec #:wcs-radec-tan-tpv-pv2vec
    #:wcs-radec-tan-tpv-equinox
    ;;
@@ -64,12 +61,9 @@
    #:wcs-radec-zpn-equinox
    ;;
    #:wcs-1d #:wcs-1d-p #:wcs-1d-crval1 #:wcs-1d-crpix1
-   #:wcs-linear-p1 #:wcs-linear-p2    #:wcs-linear-x1 #:wcs-linear-x2
-   #:wcs-linear-ra #:wcs-linear-dec
    ;;
    #:wcs-linear #:make-wcs-linear #:wcs-linear-p #:wcs-linear-crval1
    #:wcs-linear-cdelt1 #:wcs-linear-crpix1
-   #:wcs-linear-p1 #:wcs-linear-x1
    #:make-tan-proj-wcs-from-field-info
    ;;
    #:wcs-position-angle-to-pixel-unit-vector

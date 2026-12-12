@@ -35,7 +35,7 @@
         (:asinh (let ((norm (asinh 10d0))) (lambda (f) (/ (asinh (* 10 f)) norm)))))))
 
 (defun nan-p (v)
-  (and (floatp v) (float-utils:float-nan-p v)))
+  (and (floatp v) (float-features:float-nan-p v)))
 
 (defun image-limits (array &key percentile)
   "Values VMIN VMAX of the non-NaN elements of ARRAY: the minimum and

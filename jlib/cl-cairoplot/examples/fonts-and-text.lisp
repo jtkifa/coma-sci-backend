@@ -2,6 +2,7 @@
 ;;;;
 ;;;; The named fonts, PUT-TEXT alignment about an anchor, rich text runs
 ;;;; (superscripts) and fallback for characters a Hershey font lacks.
+;;;; Math text, TeX between $ signs, is in math-text.lisp.
 ;;;;
 ;;;; Uses: with-font, plot-text, with-style, plot-line
 

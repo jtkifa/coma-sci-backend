@@ -208,6 +208,7 @@ at aperture size APERTURE for :UNITS equal to :ARCSEC or :PIXEL"
        (write-cog-to-image-headers nil)
        (md5-avoid-rerun t)
        (deblend-mincont 1.0)
+       (flag-cosmic-rays t)
        (catalog-name "sex_curve_of_growth.cat"))
   "Run sextractor on FITS-FILE for PHOT-APERTURES (in pixels), taking
 stars brighter than MIN-FLUX with a zero flag, and return a list of
@@ -243,6 +244,8 @@ deblending objects at all.
 
 If WRITE-COG-TO-IMAGE-HEADERS is set (default NIL), then write the
 curve of growth to the fits image.
+
+FLAG-COSMIC-RAYS is passed to RUN-SEXTRACTOR (default T).
 "
  
   (setf phot-apertures (sort phot-apertures  '< )) ;; just in case
@@ -253,7 +256,8 @@ curve of growth to the fits image.
 		  :deblend-mincont deblend-mincont
 		  :satur-level satur-level
 		  :md5-avoid-rerun md5-avoid-rerun
-		  :phot-apertures phot-apertures)
+		  :phot-apertures phot-apertures
+		  :flag-cosmic-rays flag-cosmic-rays)
   (let* ((full-catalog-name 
 	   (format nil "~A/~A" (get-fits-directory fits-file) catalog-name))
 	 (h (read-sextractor-catalog full-catalog-name))

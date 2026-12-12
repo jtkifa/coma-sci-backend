@@ -14,12 +14,14 @@ This chapter covers loading the library, a first plot, and the kinds of output.
 
 - A Common Lisp implementation with ASDF. The library is tested with SBCL on
   macOS and Linux.
-- The Cairo C library, and the Lisp systems `cl-cairo2`, `cffi` and
-  `float-utils`.
-- `cl-cairo-hershey-fonts`, for the Hershey stroke fonts that are the default
-  typeface.
-- For plots in a window only: the system `cl-ez-gtk-server` and GTK-server
-  built for GTK 4 (see [Plots in a window](#plots-in-a-window)).
+- The Cairo C library, and the Lisp systems `cl-cairo2`, `cffi`,
+  `float-features` and `bordeaux-threads`, all in Quicklisp.
+- `hershey-fonts` and `cl-cairo-hershey-fonts`, for the Hershey stroke fonts
+  that are the default typeface, from
+  [hershey-fonts-jk](https://github.com/jetmonk/hershey-fonts-jk).
+- For plots in a window only: the system `cl-ez-gtk-server`, from
+  [cl-ez-gtk-server](https://github.com/jetmonk/cl-ez-gtk-server), and
+  GTK-server built for GTK 4 (see [Plots in a window](#plots-in-a-window)).
 
 ## Loading the library
 
@@ -50,7 +52,7 @@ this manual are written in a package that uses it:
     (draw-box d :x-label "x" :y-label "sin x" :title "A first plot")))
 ```
 
-![](images/first-plot.png)
+![](../images/first-plot.png)
 
 `with-device` opens a *device*, here a PDF file 600 points wide and 0.7 times
 as high, runs its body, and closes the device, which finishes the file. Inside:

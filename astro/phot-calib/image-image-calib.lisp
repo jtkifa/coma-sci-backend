@@ -167,7 +167,9 @@ sextractor phtometry."
 		:satur-level satur-level
 		:deblend-mincont 1.0 ;; don't deblend (eg trails)
 		:phot-autoparams phot-autoparams
-		:phot-apertures '(5 10 20 30 40)))
+		:phot-apertures '(5 10 20 30 40)
+		;; no cosmic flagging - see *FLAG-COSMIC-RAYS* in phot-calib.lisp
+		:flag-cosmic-rays *flag-cosmic-rays*))
 
     (let* ((shash1 (terapix:read-sextractor-catalog 
 		    phot-calib-catalog-file-fullpath1))

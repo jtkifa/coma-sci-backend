@@ -51,7 +51,7 @@ constant right ascension and declination with sexagesimal labels:
     (draw-sky-grid vp :size 10)))
 ```
 
-![](images/sky-field.png)
+![](../images/sky-field.png)
 
 `sky-to-plot` and `plot-to-sky` convert between positions on the sky and the
 plot plane, and `sky-to-plane` and `plane-to-sky` do the same for a
@@ -97,7 +97,7 @@ lines around the boundary. Here, a few bright stars and the ecliptic:
     (draw-sky-grid vp :size 9)))
 ```
 
-![](images/allsky.png)
+![](../images/allsky.png)
 
 ## Coordinate frames
 
@@ -118,7 +118,7 @@ frame, so a second call overlays, say, an equatorial grid on a galactic map:
                         :grid-color '(0.92 0.41 0.2 0.7)))))
 ```
 
-![](images/frames.png)
+![](../images/frames.png)
 
 `equatorial-to-frame` and `frame-to-equatorial` convert positions between the
 frames, for example to place the Galactic center by its galactic coordinates:
@@ -172,7 +172,7 @@ through it:
     (draw-sky-grid vp :size 10)))
 ```
 
-![](images/wcs-image.png)
+![](../images/wcs-image.png)
 
 The image is drawn rotated by the WCS's 25°, inside a grid that stays aligned
 with right ascension and declination.
@@ -184,8 +184,9 @@ Any object can serve as a WCS if it has methods on the generic functions
 optionally `wcs-plane-transform` for images that are linear in a projection.
 A WCS with distortion, or one from another library, then works in
 `plot-image` and the contour functions. The system `cairoplot-wcs` in
-`astro/cairoplot-wcs/` does this for the WCS structures that the `astro/wcs`
-library reads from FITS files.
+`astro/cairoplot-wcs/` does this for any `wcs:wcs` of the `astro/wcs`
+library: the WCS structures it reads from FITS files, and a WCSLIB WCS from
+`astro/wcslib`.
 
 ## Symbols
 

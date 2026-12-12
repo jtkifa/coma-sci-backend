@@ -113,6 +113,29 @@
 (define-named-font :sans   (make-system-font "Helvetica"))
 (define-named-font :serif  (make-system-font "Times"))
 (define-named-font :mono   (make-system-font "Courier"))
+;; the last fallback font, for mathematical symbols: on macOS STIX Two
+;; Math, which comes with the system; elsewhere the first of
+;; +MATH-FONT-FAMILIES+ fontconfig has, as fonts vary between machines
+(defparameter +math-font-families+
+  '("STIX Two Math" "Noto Sans Math" "STIXGeneral" "Latin Modern Math"
+    "DejaVu Sans")
+  "System font families for the :MATH font, best first: those with all
+   of math text's symbols and Unicode's mathematical alphabets (\\mathbb,
+   \\mathcal) first, DejaVu Sans (most symbols, few such letters) last.")
+
+(defun first-installed-font-family (families)
+  "The first of FAMILIES that fontconfig (fc-list) has installed, or NIL
+   if none is, or fc-list cannot be run."
+  (find-if (lambda (family)
+             (ignore-errors
+              (zerop (nth-value 2 (uiop:run-program (list "fc-list" "-q" family)
+                                                    :ignore-error-status t)))))
+           families))
+
+(define-named-font :math
+  (make-system-font #+darwin "STIX Two Math"
+                    #-darwin (or (first-installed-font-family +math-font-families+)
+                                 "DejaVu Sans")))
 
 (defun parse-font (spec)
   "Return the FONT designated by SPEC."
@@ -306,14 +329,36 @@
 ;;;
 ;;; A character the run's font lacks (Hershey fonts each cover only some
 ;;; of Unicode) is drawn in the first of *FALLBACK-FONTS* that has it.
+;;;
+;;; Strings may also hold math text between $ signs, in a subset of TeX
+;;; (mathtext.lisp): "10$^{-3}$ W m$^{-2}$", "$M_\\odot$".
 
 (defvar *fallback-fonts* (list (make-hershey-font "greek")
                                (make-hershey-font "astrology")
-                               :sans)
+                               (make-hershey-font "mathlow")
+                               (make-hershey-font "symbolic")
+                               :sans
+                               :math)
   "Font specs tried, in order, for characters missing from a font.
    Hershey \"greek\" has Greek letters and symbols such as ×;
    \"astrology\" has the sun, moon, planet, node and zodiac symbols;
-   the system :SANS font covers the rest, e.g. Å and accented letters.")
+   \"mathlow\" mathematical symbols such as ≤ ± ∑ ∫ ∂ ∝ ∞ → ∈;
+   \"symbolic\" shapes and signs such as ○ ★ § † ‡ ♠.  The system
+   :SANS font covers most of the rest, and
+   :MATH (a system font with mathematical symbols, such as STIX Two
+   Math) the rest of math text's symbols, such as ⊙ and ≪.")
+
+(defvar *system-fallback-fonts* (list :math
+                                      :sans
+                                      (make-hershey-font "astrology")
+                                      (make-hershey-font "mathlow")
+                                      (make-hershey-font "symbolic")
+                                      (make-hershey-font "greek"))
+  "Font specs tried, in order, for characters missing from a system
+   font (*FALLBACK-FONTS* is for Hershey fonts), so text in a system
+   font keeps to system fonts: :MATH (STIX Two Math on macOS has every
+   symbol of math text, the planets included), then :SANS, and the
+   Hershey fonts only as a last resort.")
 
 (defun glyph-present-p (canvas char)
   "True if the current font has a glyph for CHAR (whitespace always
@@ -323,12 +368,16 @@
 
 (defun split-by-fallback (canvas string font)
   "Split STRING into a list of (SUBSTRING . FONT), using FONT where it has
-   the characters and fallback fonts (at FONT's size) elsewhere."
+   the characters and fallback fonts (at FONT's size) elsewhere: those
+   of *FALLBACK-FONTS* for a Hershey font, *SYSTEM-FALLBACK-FONTS* for a
+   system font."
   (apply-font canvas font)
   (let ((fonts (map 'vector (lambda (ch) (if (glyph-present-p canvas ch) font nil))
                     string)))
     (when (position nil fonts)
-      (dolist (spec *fallback-fonts*)
+      (dolist (spec (if (typep font 'hershey-font)
+                        *fallback-fonts*
+                        *system-fallback-fonts*))
         (let ((fallback (copy-font (parse-font spec) :size (font-size font))))
           (apply-font canvas fallback)
           (loop for i below (length string)
@@ -343,42 +392,92 @@
             collect (cons (subseq string start i) (aref fonts start))
             and do (setf start i))))
 
+;; math text (mathtext.lisp, loaded after this file)
+(declaim (ftype function text-items math-text-p layout-math
+                synthesized-character layout-synthesized)
+         (notinline math-text-p))
+
+(defun layout-string (canvas string font rise x)
+  "Lay out STRING in FONT, its baseline RISE canvas units above the
+   text's, starting at X.  Return values SEGMENTS (see LAYOUT-TEXT), the
+   X after it, and the HEIGHT and DEPTH of its ink above and below the
+   text's baseline.  An accented letter a Hershey font lacks, such as Å
+   or ö, is its base letter with the accent drawn over it."
+  ;; an accented letter a Hershey font lacks is drawn as letter + accent
+  (let ((pos (and (typep font 'hershey-font)
+                  (position-if (lambda (char) (synthesized-character canvas char font))
+                               string))))
+    (when pos
+      (multiple-value-bind (s1 x1 h1 d1)
+          (layout-string canvas (subseq string 0 pos) font rise x)
+        (multiple-value-bind (s2 x2 h2 d2)
+            (layout-synthesized canvas (synthesized-character canvas (char string pos) font)
+                                font rise x1)
+          (multiple-value-bind (s3 x3 h3 d3)
+              (layout-string canvas (subseq string (1+ pos)) font rise x2)
+            (return-from layout-string
+              (values (append s1 s2 s3) x3 (max h1 h2 h3) (max d1 d2 d3))))))))
+  (let ((segments '()) (height rise) (depth (- rise)))
+    (flet ((emit (piece piece-font)
+             (multiple-value-bind (xb yb w h advance) (text-extents canvas piece)
+               (declare (ignore xb w))
+               (push (list x piece piece-font rise) segments)
+               (when (plusp h)
+                 (setf height (max height (- rise yb))
+                       depth (max depth (+ yb h (- rise)))))
+               (incf x advance))))
+      (loop for (piece . piece-font) in (split-by-fallback canvas string font)
+            for space = (and (typep piece-font 'hershey-font)
+                             (or (hershey-font-space-width piece-font)
+                                 *hershey-space-width*))
+            do (apply-font canvas piece-font)
+               (if space
+                   ;; Hershey: words as segments, spaces only as advance
+                   (loop with start = 0
+                         for end = (or (position #\Space piece :start start)
+                                       (length piece))
+                         do (when (< start end)
+                              (emit (subseq piece start end) piece-font))
+                            (when (= end (length piece)) (return))
+                            (incf x (* space (font-size piece-font)))
+                            (setf start (1+ end)))
+                   (emit piece piece-font))))
+    (values (nreverse segments) x height depth)))
+
+
 (defun layout-text (canvas text)
-  "Lay out TEXT in the current font.  Return a list of segments
-   (X STRING FONT RISE), in canvas units from the start of the
-   baseline, and the total width."
+  "Lay out TEXT in the current font.  Return a list of segments, in
+   canvas units from the start of the baseline (y up), the total width,
+   and the HEIGHT and DEPTH of the ink of its math text (0 without math).
+   A segment is (X STRING FONT RISE), text, or (:LINE WIDTH POINTS), a
+   polyline WIDTH wide through POINTS, a list of (X . Y) (fraction bars
+   and radicals).  TEXT is a string, a MATH-TEXT (see
+   TEX), or a list of runs; strings are split into plain and math text
+   at `$` signs while *PARSE-MATH* is true."
   (let* ((base (current-font canvas))
          (x 0)
-         (segments '()))
+         (segments '())
+         (height 0) (depth 0))
     (with-saved-state (canvas)
-      (dolist (run (if (stringp text) (list text) text))
-        (destructuring-bind (string &key (scale 1) (rise 0) font)
-            (if (stringp run) (list run) run)
+      (dolist (run (if (listp text) text (list text)))
+        (destructuring-bind (item &key (scale 1) (rise 0) font)
+            (if (consp run) run (list run))
           (let ((run-font (copy-font (if font (parse-font font) base)
-                                     :size (* scale (font-size base)))))
-            (loop for (piece . piece-font) in (split-by-fallback canvas string run-font)
-                  for space = (and (typep piece-font 'hershey-font)
-                                   (or (hershey-font-space-width piece-font)
-                                       *hershey-space-width*))
-                  do (apply-font canvas piece-font)
-                     (if space
-                         ;; Hershey: words as segments, spaces only as advance
-                         (loop with start = 0
-                               for end = (or (position #\Space piece :start start)
-                                             (length piece))
-                               do (when (< start end)
-                                    (let ((word (subseq piece start end)))
-                                      (push (list x word piece-font (* rise (font-size base)))
-                                            segments)
-                                      (incf x (nth-value 4 (text-extents canvas word)))))
-                                  (when (= end (length piece)) (return))
-                                  (incf x (* space (font-size piece-font)))
-                                  (setf start (1+ end)))
-                         (progn
-                           (push (list x piece piece-font (* rise (font-size base)))
-                                 segments)
-                           (incf x (nth-value 4 (text-extents canvas piece))))))))))
-    (values (nreverse segments) x)))
+                                     :size (* scale (font-size base))))
+                (rise (* rise (font-size base))))
+            (dolist (piece (text-items item))
+              (if (math-text-p piece)
+                  (multiple-value-bind (piece-segments next-x piece-height piece-depth)
+                      (layout-math canvas piece run-font rise x)
+                    (setf segments (revappend piece-segments segments)
+                          x next-x
+                          height (max height piece-height)
+                          depth (max depth piece-depth)))
+                  (multiple-value-bind (piece-segments next-x)
+                      (layout-string canvas piece run-font rise x)
+                    (setf segments (revappend piece-segments segments)
+                          x next-x))))))))
+    (values (nreverse segments) x height depth)))
 
 ;;; ============================================================
 ;;; Measuring and placing text
@@ -387,10 +486,12 @@
 (defun text-size (canvas text)
   "Return values WIDTH ASCENT DESCENT of TEXT (a string or runs) in the
    current font.  WIDTH is the advance; ASCENT and DESCENT are the
-   font's, so they do not vary with the characters in TEXT."
-  (let ((width (nth-value 1 (layout-text canvas text))))
+   font's, so they do not vary with the characters in TEXT, unless math
+   text (a fraction, say) reaches beyond them."
+  (multiple-value-bind (segments width height depth) (layout-text canvas text)
+    (declare (ignore segments))
     (multiple-value-bind (ascent descent) (font-extents canvas)
-      (values width ascent descent))))
+      (values width (max ascent height) (max descent depth)))))
 
 (defun halign-fraction (halign)
   (case halign
@@ -415,8 +516,11 @@
            (set-font canvas (or font (current-font canvas)) :size size))
           ((null (canvas-font canvas))
            (set-font canvas *default-font*)))
-    (multiple-value-bind (segments width) (layout-text canvas text)
-      (multiple-value-bind (ascent descent) (font-extents canvas)
+    (multiple-value-bind (segments width math-height math-depth)
+        (layout-text canvas text)
+      (multiple-value-bind (font-ascent font-descent) (font-extents canvas)
+       (let ((ascent (max font-ascent math-height))
+             (descent (max font-descent math-depth)))
         (translate canvas x y)
         (unless (zerop angle)
           (rotate canvas angle))
@@ -430,13 +534,37 @@
           ;; halos of all the glyphs first, then the glyphs over them
           (do-halo-layers (canvas halo (* 0.08 (font-size (current-font canvas)))
                                   halo-color halo-width)
-            (loop for (sx string font rise) in segments
-                  do (apply-font canvas font)
-                     (new-path canvas)
-                     (move-to canvas (+ x0 sx) (- y0 rise))
-                     (text-path canvas string)
-                     (stroke-halo canvas halo-color halo-width)))
-          (loop for (sx string font rise) in segments
-                do (apply-font canvas font)
-                   (draw-text canvas (+ x0 sx) (- y0 rise) string))
-          width)))))
+            (dolist (segment segments)
+              (new-path canvas)
+              (if (eq (first segment) :line)
+                  (destructuring-bind (line-width points) (rest segment)
+                    (segment-line-path canvas x0 y0 points)
+                    (stroke-halo canvas halo-color halo-width line-width))
+                  (destructuring-bind (sx string font rise) segment
+                    (apply-font canvas font)
+                    (move-to canvas (+ x0 sx) (- y0 rise))
+                    (text-path canvas string)
+                    (stroke-halo canvas halo-color halo-width)))))
+          (dolist (segment segments)
+            (if (eq (first segment) :line)
+                (destructuring-bind (line-width points) (rest segment)
+                  (with-saved-state (canvas)
+                    (new-path canvas)
+                    (segment-line-path canvas x0 y0 points)
+                    (set-line-width canvas line-width)
+                    (set-line-cap canvas :round)
+                    (set-line-join canvas :round)
+                    (stroke canvas)))
+                (destructuring-bind (sx string font rise) segment
+                  (apply-font canvas font)
+                  (draw-text canvas (+ x0 sx) (- y0 rise) string))))
+          width))))))
+
+(defun segment-line-path (canvas x0 y0 points)
+  "Add the polyline of a (:LINE WIDTH POINTS) text segment to the path,
+   the text's origin at canvas point (X0,Y0)."
+  (loop for (x . y) in points
+        for first = t then nil
+        do (if first
+               (move-to canvas (+ x0 x) (- y0 y))
+               (line-to canvas (+ x0 x) (- y0 y)))))

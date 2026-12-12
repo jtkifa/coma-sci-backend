@@ -40,16 +40,11 @@ PROBLEM - search for word MYSTERY - we have to set the local angle PHI to
 (declaim (#+cmu ext:maybe-inline
 	  #+sbcl sb-ext:maybe-inline
 	  #-(or cmu sbcl) inline
-		wcs-convert-pix-xy-to-world-xy
-		wcs-convert-world-xy-to-pix-xy
 		wcs-convert-ra-dec-to-pix-xy-tan
 		wcs-convert-ra-dec-to-pix-xy-sin
 		wcs-convert-pix-xy-to-ra-dec-tan
 		wcs-convert-pix-xy-to-ra-dec-tan-tpv
 		wcs-convert-pix-xy-to-ra-dec-sin
-		wcs-convert-ra-dec-to-pix-xy
-		wcs-convert-pix-xy-to-ra-dec 
-		wcs-convert-ra-dec-to-world-xy
 		wcs-convert-p-to-x
 		wcs-convert-x-to-p
 		))
@@ -62,15 +57,26 @@ PROBLEM - search for word MYSTERY - we have to set the local angle PHI to
 (defun make-tan-proj-wcs-from-field-info
     (ra0 dec0 position-angle crpix1 crpix2 
      arcsec/pix-x arcsec/pix-y equinox)
-  "given information about chip scale, position, and orientation,
-create a WCS tan projection from it - assume square pixels"
+  "Make a WCS-RADEC-TAN from the pointing, orientation and pixel scale
+of a chip, using the FITS CROTA2 convention: POSITION-ANGLE is CROTA2
+in degrees, and ARCSEC/PIX-X, ARCSEC/PIX-Y are CDELT1, CDELT2 in
+arcsec, with their signs.
+
+RA0,DEC0 (degrees) are at pixel CRPIX1,CRPIX2 (1-based).
+
+ARCSEC/PIX-X > 0 puts East at +X, a mirror image of the sky as usually
+shown; for the usual North up, East left, give a negative
+ARCSEC/PIX-X.  With POSITION-ANGLE=0, North is +Y.  A positive
+POSITION-ANGLE turns North away from +Y towards East, by that many
+degrees.  For example, with ARCSEC/PIX-X=-0.3, ARCSEC/PIX-Y=0.3 and
+POSITION-ANGLE=30, North points to pixel direction (-0.5, 0.866)."
   (let* ((crval1 (float ra0 1d0))
 	 (crval2 (float dec0 1d0))
-	 (crota1  (float position-angle 1d0))
+	 (crota2  (float position-angle 1d0))
 	 (cdelt1 (/ (float arcsec/pix-x 1d0) 3600d0))
 	 (cdelt2 (/ (float arcsec/pix-y 1d0) 3600d0))
-	 (cos (cos (* crota1 0.017453292519943295d0)))
-	 (sin (sin (* crota1 0.017453292519943295d0)))
+	 (cos (cos (* crota2 0.017453292519943295d0)))
+	 (sin (sin (* crota2 0.017453292519943295d0)))
 	 (cd1_1 (* cos cdelt1))
 	 (cd1_2 (* -1d0 sin cdelt2))
 	 (cd2_1 (* sin cdelt1))
@@ -101,8 +107,8 @@ create a WCS tan projection from it - assume square pixels"
 ;; conversion between RA,DEC and local angular coordinates
 ;; equation 2 of of C&B 2002 -  phi0=0
 ;; convert local coords psi, phi to ra,dec given projection center a0,d0
-;; all input angles in radians, but output in degrees
-(defun psi-phi--to--ra-dec (psi phi a0 d0) ;; return (values psi phi)
+;; all input angles in radians, but output in degrees, with RA in [0,360)
+(defun psi-phi--to--ra-dec (psi phi a0 d0) ;; return (values ra dec)
   (declare (type double-float psi phi a0 d0))
   (setf phi (- phi)) ;; MYSTERY - see note above
   (let ((sinth (sin psi))
@@ -114,11 +120,14 @@ create a WCS tan projection from it - assume square pixels"
 	
   (values
    ;;
-   ;; ra
-   (+ a0
-      (* (/ 180 pi)
-	 (atan (- (* sinth sinph))
-	       (- (* costh cosd0) (* sinth sind0 cosph)))))
+   ;; ra, wrapped into [0,360)
+   (let ((ra (mod (+ a0
+		     (* (/ 180 pi)
+			(atan (- (* sinth sinph))
+			      (- (* costh cosd0) (* sinth sind0 cosph)))))
+		  360d0)))
+     ;; MOD of a tiny negative number can round up to exactly 360
+     (if (>= ra 360d0) 0d0 ra))
    ;; dec
    (* (/ 180 pi)
       (asin (the (double-float -1d0 1d0)
@@ -176,22 +185,6 @@ create a WCS tan projection from it - assume square pixels"
 
 
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
- #+nil 
-(progn
-  (defun test-psi-phi-inverse (a d a0 d0)
-    (multiple-value-bind (psi phi)
-	(ra-dec--to--psi-phi a d a0 d0)
-      (format t "Psi=~A  phi=~A~%" psi phi)
-      (psi-phi--to--ra-dec psi phi a0 d0)))
-
-  
-  (defun test-xy-inverse (a d a0 d0)
-    (multiple-value-bind (x y)
-	(ra-dec--to--xy a d a0 d0)
-      (xy--to--ra-dec x y a0 d0)))
-) 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 
 ;; not needed
@@ -204,12 +197,20 @@ create a WCS tan projection from it - assume square pixels"
 ;; 	(t
 ;; 	 (error "Units ~A unknown - should be :natural, :degrees, :arcmin, :arcsec" units))))
 
-;; OK
-(defun wcs-convert-pix-xy-to-world-xy (wcs px py)
-  "Convert pixel px,py into x,y units (degrees).
-Takes (wcs-2d-p1 wcs) and (wcs-2d-p2 wcs) using the CD matrix."
-  (declare (type wcs-2d wcs) 
-	   (type double-float px py)) 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Coordinates.  Pixels go through the CD matrix (and SIP distortion,
+;; which acts on pixel offsets before it, or TPV distortion, which acts
+;; after it) to "world xy", the coordinates (x,y) in degrees of the
+;; projection plane, which the projection (TAN, SIN) maps to RA,Dec.
+;; +x is East and +y North at CRVAL, unless a non-default LONPOLE turns
+;; the plane about CRVAL.  Without distortion, world xy is
+;; just CD.(pixel-CRPIX).
+
+;; the linear step alone: CD.(pixel-CRPIX)
+(declaim (inline %pix-xy-to-linear-xy %linear-xy-to-pix-xy))
+(defun %pix-xy-to-linear-xy (wcs px py)
+  (declare (type wcs-2d wcs)
+	   (type double-float px py))
   (let* ((rx (- px (wcs-2d-crpix1 wcs)))
 	 (ry (- py (wcs-2d-crpix2 wcs)))
 	 (x (+ (* (wcs-2d-cd1_1 wcs) rx)
@@ -218,11 +219,7 @@ Takes (wcs-2d-p1 wcs) and (wcs-2d-p2 wcs) using the CD matrix."
 	       (* (wcs-2d-cd2_2 wcs) ry))))
     (values x y)))
 
-
-;; OK
-;; given world x,y in wcs, convert it to pixel px,py using inverse linear transform
-(defun wcs-convert-world-xy-to-pix-xy  (wcs x y)
-  "Convert world xy back to pixel xy"
+(defun %linear-xy-to-pix-xy (wcs x y)
   (declare (type wcs-2d wcs)
 	   (type double-float x y)
 	   (optimize speed))
@@ -239,76 +236,146 @@ Takes (wcs-2d-p1 wcs) and (wcs-2d-p2 wcs) using the CD matrix."
 	      (+ yp py0)))))
 
 
+;; TAN and SIN project only the hemisphere around the field centre.  A
+;; point more than 90 deg from the centre has no true position, and
+;; without a limit TAN would put it at the mirror point on the near side
+;; - possibly inside the image - and SIN at the reflected point.  So a
+;; point beyond 90 deg is given the answer for 90 deg in the same
+;; direction: for TAN that is ~1d16 deg from CRPIX, far off any image,
+;; and for SIN it is on the limb, 57 deg out.  Callers testing whether an
+;; object is on the image get the right answer, which is all these
+;; projections are used for: they are not used whole-sky.
+(defconstant +max-psi+ (float (/ pi 2) 1d0) "Largest angle from field centre, radians")
 
 
+;; the projections themselves, between world xy (deg) and RA,Dec.  Each
+;; returns a third value, NIL if the point cannot be represented: it
+;; is then put at the limit, as the WCS protocol describes.
+(declaim (inline %tan-plane-to-ra-dec %ra-dec-to-tan-plane
+		 %sin-plane-to-ra-dec %ra-dec-to-sin-plane
+		 %lonpole-offset))
+
+;; LONPOLE.  The angle PHI = (atan x y) of the projection plane, from +y
+;; towards +x, is the native longitude as PSI-PHI--TO--RA-DEC wants it
+;; for the usual LONPOLE of 180 (that is the MYSTERY sign: C&G's native
+;; longitude is 180-PHI).  Another LONPOLE adds LONPOLE-180 to PHI,
+;; turning the plane about CRVAL.  When CRVAL2 is exactly +90, the FITS
+;; default LONPOLE is 0, not 180.
+(defun %lonpole-offset (wcs)
+  "Return the angle in radians to add to the plane angle PHI for the
+LONPOLE of WCS."
+  (declare (type wcs-2d wcs))
+  (let ((lonpole (wcs-2d-lonpole wcs)))
+    (cond (lonpole (* (/ pi 180) (- lonpole 180d0)))
+	  ((>= (wcs-2d-crval2 wcs) 90d0) (- pi)) ;; default LONPOLE=0
+	  (t 0d0))))
+
+(defun %tan-plane-to-ra-dec (wcs x y)
+  (declare (type wcs-2d wcs)
+	   (type double-float x y))
+  (let* ((rpsi (sqrt (+ (* x x) (* y y)))) ;; units are deg
+	 (phi (+ (atan x y) (%lonpole-offset wcs)))
+	 (psi (atan (* (/ pi 180) rpsi))))
+    (multiple-value-bind (ra dec)
+	(psi-phi--to--ra-dec psi phi (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))
+      (values ra dec t))))
+
+(defun %ra-dec-to-tan-plane (wcs ra dec)
+  "A point more than 90 deg from CRVAL is treated as being at 90 deg."
+  (declare (type wcs-2d wcs)
+	   (type double-float ra dec))
+  (multiple-value-bind (psi phi) ;; in radians
+      (ra-dec--to--psi-phi ra dec (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))
+    (decf phi (%lonpole-offset wcs))
+    (let ((rpsi (* (/ 180 pi) (tan (min psi +max-psi+)))))
+      (values (* (sin phi) rpsi)
+	      (* (cos phi) rpsi)
+	      (< psi +max-psi+)))))
+
+(defun %sin-plane-to-ra-dec (wcs x y)
+  "A point beyond the limb (more than 57.3 deg from the centre of the
+plane) is treated as being on the limb."
+  (declare (type wcs-2d wcs)
+	   (type double-float x y))
+  (let* ((rpsi (* (/ pi 180) (sqrt (+ (* x x) (* y y))))) ;; radians
+	 (phi (+ (atan x y) (%lonpole-offset wcs)))
+	 (psi (asin (min rpsi 1d0))))
+    (multiple-value-bind (ra dec)
+	(psi-phi--to--ra-dec psi phi (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))
+      (values ra dec (<= rpsi 1d0)))))
+
+(defun %ra-dec-to-sin-plane (wcs ra dec)
+  "A point more than 90 deg from CRVAL is treated as being at 90 deg."
+  (declare (type wcs-2d wcs)
+	   (type double-float ra dec))
+  (multiple-value-bind (psi phi) ;; in radians
+      (ra-dec--to--psi-phi ra dec (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))
+    (decf phi (%lonpole-offset wcs))
+    (let ((rpsi (* (/ 180 pi) (sin (min psi +max-psi+)))))
+      (values (* (sin phi) rpsi)
+	      (* (cos phi) rpsi)
+	      (<= psi +max-psi+)))))
+
+
+(defun %tpv-distort (wcs x y)
+  "TPV: take linear xy to world xy with the PV polynomials."
+  (declare (type wcs-radec-tan-tpv wcs)
+	   (type double-float x y))
+  (do-pv-style-correction
+    *tpv-correction-coeff* x y
+    (wcs-radec-tan-tpv-pv1vec wcs)
+    (wcs-radec-tan-tpv-pv2vec wcs)
+    :use-r t)) ;; this correction has r term
+
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; the conversions for each projection, on double-floats
 
 (defun wcs-convert-ra-dec-to-pix-xy-tan (wcs ra dec)
-"Convert ra and dec back to xy sky projection coordinates."
+"Convert ra and dec back to xy sky projection coordinates.
+A point more than 90 deg from CRVAL is treated as being at 90 deg."
   (declare (type wcs-radec-tan wcs)
 	   (type double-float ra dec)
 	   (optimize (speed 3) (safety 1)))
-  (multiple-value-bind (psi phi) ;; in radians
-      (ra-dec--to--psi-phi ra dec (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))
-    (let* ((rpsi (* (/ 180 pi) (tan psi)))
-	   (x (* (sin phi) rpsi)) 
-	   (y (* (cos phi) rpsi)))
-      (wcs-convert-world-xy-to-pix-xy wcs x y))))
+  (multiple-value-bind (x y ok) (%ra-dec-to-tan-plane wcs ra dec)
+    (multiple-value-bind (px py) (%linear-xy-to-pix-xy wcs x y)
+      (values px py ok))))
     
 (defun wcs-convert-pix-xy-to-ra-dec-tan (wcs xp yp)
   (declare (type wcs-radec-tan wcs)
 	   (type double-float xp yp)
 	   (optimize (speed 3) (safety 1)))
-  (multiple-value-bind (x y)
-      (wcs-convert-pix-xy-to-world-xy wcs xp yp)
-    (let* ((rpsi (sqrt (+ (* x x) (* y y)))) ;; units are deg
-	   (phi (atan x y))
-	   (psi (atan (* (/ pi 180) rpsi))))
-      (psi-phi--to--ra-dec psi phi (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs)))))
-  
+  (multiple-value-bind (x y) (%pix-xy-to-linear-xy wcs xp yp)
+    (%tan-plane-to-ra-dec wcs x y)))
 
 
 (defun wcs-convert-ra-dec-to-pix-xy-sin (wcs ra dec)
-"Convert ra and dec back to xy sky projection coordinates."
+"Convert ra and dec back to xy sky projection coordinates.
+A point more than 90 deg from CRVAL is treated as being at 90 deg."
   (declare (type wcs-radec-sin wcs)
 	   (type double-float ra dec)
 	   (optimize (speed 3) (safety 1)))
-  (multiple-value-bind (psi phi) ;; in radians
-      (ra-dec--to--psi-phi ra dec (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))
-    (let* ((rpsi (* (/ 180 pi) (sin psi)))
-	   (x (* (sin phi) rpsi))
-	   (y (* (cos phi) rpsi)))
-      (wcs-convert-world-xy-to-pix-xy wcs x y))))
+  (multiple-value-bind (x y ok) (%ra-dec-to-sin-plane wcs ra dec)
+    (multiple-value-bind (px py) (%linear-xy-to-pix-xy wcs x y)
+      (values px py ok))))
     
 (defun wcs-convert-pix-xy-to-ra-dec-sin (wcs xp yp)
   (declare (type wcs-radec-sin wcs)
 	   (type double-float xp yp)
 	   (optimize (speed 3) (safety 1)))
-  (multiple-value-bind (x y)
-      (wcs-convert-pix-xy-to-world-xy wcs xp yp)
-    (let* ((rpsi (sqrt (+ (* x x) (* y y)))) ;; units are deg
-	   (phi (atan x y))
-	   (psi (asin (the (double-float -1d0 1d0) (* (/ pi 180) rpsi)))))
-      (psi-phi--to--ra-dec psi phi (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs)))))
+  (multiple-value-bind (x y) (%pix-xy-to-linear-xy wcs xp yp)
+    (%sin-plane-to-ra-dec wcs x y)))
 
 
 ;; this is verified to work, giving same answer as wcslib
 (defun wcs-convert-pix-xy-to-ra-dec-tan-tpv (wcs xp yp)
-  (declare (type wcs-radec-tan wcs)
+  (declare (type wcs-radec-tan-tpv wcs)
 	   (type double-float xp yp)
 	   (optimize (speed 3) (safety 1)))
-  (multiple-value-bind (x0 y0)
-      (wcs-convert-pix-xy-to-world-xy wcs xp yp)
-    (multiple-value-bind (x y)
-	(do-pv-style-correction
-	  *tpv-correction-coeff* x0 y0
-	  (wcs-radec-tan-tpv-pv1vec wcs)
-	  (wcs-radec-tan-tpv-pv2vec wcs)
-	  :use-r t) ;; this correction has r term
+  (multiple-value-bind (x0 y0) (%pix-xy-to-linear-xy wcs xp yp)
+    (multiple-value-bind (x y) (%tpv-distort wcs x0 y0)
       (declare (type double-float x y))
-      (let* ((rpsi (sqrt (the (double-float 0d0)  (+ (* x x) (* y y))))) ;; units are deg
-	     (phi (atan x y))
-	     (psi (atan (* (/ pi 180) rpsi))))
-	(psi-phi--to--ra-dec psi phi (wcs-2d-crval1 wcs) (wcs-2d-crval2 wcs))))))
+      (%tan-plane-to-ra-dec wcs x y))))
 
 
 ;; this has been tested for one sensible tan-tpv wcs with a few hundred thousand
@@ -319,150 +386,131 @@ Takes (wcs-2d-p1 wcs) and (wcs-2d-p2 wcs) using the CD matrix."
 	   (type double-float ra dec)
 	   (optimize (speed 3) (safety 1)))
   ;; starting pixels assume that it's a simple TAN, then we iteratively fix it
-  (multiple-value-bind (xp-guess yp-guess)
+  (multiple-value-bind (xp-guess yp-guess ok)
       (wcs-convert-ra-dec-to-pix-xy-tan wcs ra dec)
-    (iteratively-solve-radec-to-pix wcs ra dec xp-guess yp-guess
-				    #'wcs-convert-pix-xy-to-ra-dec-tan-tpv)))
-    
+    (if (not ok)
+	;; 90 deg or more from the centre: the TAN answer, far off the
+	;; image (see +MAX-PSI+), as the distortion cannot be inverted there
+	(values xp-guess yp-guess nil)
+	(multiple-value-bind (xp yp)
+	    (iteratively-solve-radec-to-pix wcs ra dec xp-guess yp-guess
+					    #'wcs-convert-pix-xy-to-ra-dec-tan-tpv)
+	  (values xp yp t)))))
 
 
-#+nil
-(progn
-  ;; tests for inversion
-  (defparameter *wcs-tan* (wcs:make-wcs-radec-tan 
-			   :crpix1 100d0
-			   :crpix2 200d0
-			   :crval1 11d0 :crval2 30d0
-			   :cd1_1 5d-5       :cd1_1 -5d-5 
-			   :cd1_2 1d-6  :cd2_1 1d-6))
+;; TAN with SIP distortion, which acts on pixel offsets from CRPIX
+;; before the CD matrix - see sip-corrections.lisp
+(defun wcs-convert-pix-xy-to-ra-dec-tan-sip (wcs xp yp)
+  (declare (type wcs-radec-tan-sip wcs)
+	   (type double-float xp yp))
+  (let ((crpix1 (wcs-2d-crpix1 wcs))
+	(crpix2 (wcs-2d-crpix2 wcs)))
+    (multiple-value-bind (uu vv)
+	(sip-distort wcs (- xp crpix1) (- yp crpix2))
+      (wcs-convert-pix-xy-to-ra-dec-tan wcs (+ uu crpix1) (+ vv crpix2)))))
 
-  (defun test-tan-proj-inverse (&key (ra 11.1111d0) (dec 30.333d0) (wcs *wcs-tan*))
-    (multiple-value-bind (xp yp)
+(defun wcs-convert-ra-dec-to-pix-xy-tan-sip (wcs ra dec)
+  (declare (type wcs-radec-tan-sip wcs)
+	   (type double-float ra dec))
+  (let ((crpix1 (wcs-2d-crpix1 wcs))
+	(crpix2 (wcs-2d-crpix2 wcs)))
+    ;; the distorted pixel, from plain TAN
+    (multiple-value-bind (xx yy ok)
 	(wcs-convert-ra-dec-to-pix-xy-tan wcs ra dec)
-      (multiple-value-bind (ra1 dec1)
-	  (wcs-convert-pix-xy-to-ra-dec-tan wcs xp yp)
-	(format t "RA=~A, DEC=~A  --> pix X=~A, Y=~A  --> RA=~A, DEC=~A~%"
-		ra dec xp yp ra1 dec1))))
-
-  (defparameter *wcs-sin* (wcs:make-wcs-radec-sin 
-			   :crpix1 100d0
-			   :crpix2 200d0
-			   :crval1 11d0 :crval2 30d0
-			   :cd1_1 5d-5       :cd1_1 -5d-5 
-			   :cd1_2 1d-6  :cd2_1 1d-6))
-  
-  (defun test-sin-proj-inverse (&key (ra 11.1111d0) (dec 30.333d0) (wcs *wcs-sin*))
-    (multiple-value-bind (xp yp)
-	(wcs-convert-ra-dec-to-pix-xy-sin wcs ra dec)
-      (multiple-value-bind (ra1 dec1)
-	  (wcs-convert-pix-xy-to-ra-dec-sin wcs xp yp)
-	(format t "RA=~A, DEC=~A  --> pix X=~A, Y=~A  --> RA=~A, DEC=~A~%"
-		ra dec xp yp ra1 dec1))))
-
-)
+      (if (not ok)
+	  ;; 90 deg or more from the centre: the TAN answer, far off the
+	  ;; image (see +MAX-PSI+)
+	  (values xx yy nil)
+	  (multiple-value-bind (u v)
+	      (sip-undistort wcs (- xx crpix1) (- yy crpix2))
+	    (values (+ u crpix1) (+ v crpix2) t))))))
 
 
-#+nil
-(defun wcs-convert-ra-dec-to-world-xy-s/zpn (wcs)
-"convert ra and dec back to xy sky projection coordinates, leaving
-the results in (wcs-radec-tan-p1 wcs) and  (wcs-radec-tan-p2 wcs)."
-  (declare (type wcs-radec-zpn wcs)
-	   (optimize (speed 3) (safety 1))
-	   (inline sky-project:sin-project))
-  (let ((ra  (wcs-2d-ra wcs))
-	(dec  (wcs-2d-dec wcs))
-	(alpha0 (wcs-2d-crval1 wcs))
-	(delta0 (wcs-2d-crval2 wcs))
-	(x0 (wcs-2d-crpix1 wcs))
-	(y0 (wcs-2d-crpix2 wcs))
-	(cd1_1 (wcs-2d-cd1_1 wcs))
-	(cd1_2 (wcs-2d-cd1_2 wcs))
-	(cd2_1 (wcs-2d-cd2_1 wcs))
-	(cd2_2 (wcs-2d-cd2_2 wcs)) 
-	(xt0 0d0) (yt0 0d0)  ;; sinn projected ra,dec
-	(xt 0d0) (yt 0d0)  ;; zpn projected ra,dec
-	(xp 0d0) (yp 0d0)) ;; pixel values
-    (declare (type double-float alpha0 delta0 x0 y0
-		   cd1_1 cd1_2 cd2_1 cd2_2 xt0 yt0
-		   xt yt xp yp))
-    (multiple-value-setq (xt0 yt0)
-      (sky-project:sin-project ra dec alpha0 delta0 :units :natural))
-    ;; now adjust xt0,yt0 by polynomial
-    (loop
-       with pvec of-type (simple-array double-float (*))
-	 = (wcs-radec-zpn-pvec wcs)
-       with r of-type (double-float 0d0 1d0) = 
-	 (min 1d0 (sqrt (+ (expt xt0 2) (expt yt0 2))))
-       ;; set rr to be r unless r=0, in which case x=y=0
-       with rr of-type double-float = (if (zerop r) 1d0 r)
-       with psi of-type double-float = (asin r)
-       with poly of-type double-float = 0d0
-       with nlast of-type (unsigned-byte 20) = (1- (length pvec))
-       for i of-type (signed-byte 20) from nlast downto 0
-       do (setf poly (+ (aref pvec i) (* psi  poly)))
-       finally
-	 (setf xt (* (/ xt0 rr) poly)) ;; use rr to avoid 1/0
-	 (setf yt (* (/ yt0 rr) poly)))
-    ;; convert to degrees
-    (setf xt (* xt #.(/ 180 pi)))
-    (setf yt (* yt #.(/ 180 pi)))
-    ;;
-    (multiple-value-setq (xp yp)
-      (%2x2-lin-solve-macro cd1_1 cd1_2 cd2_1 cd2_2 xt yt))
-    (setf (wcs-2d-p1 wcs) (+ xp x0)) 
-    (setf (wcs-2d-p2 wcs) (+ yp y0)) 
-    wcs))
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; methods of the WCS protocol (see wcs-protocol.lisp)
 
+(defmacro %with-doubles ((&rest vars) &body body)
+  `(let ,(mapcar (lambda (v) `(,v (float ,v 1d0))) vars)
+     ,@body))
 
- 
+(defun %cannot-handle (wcs)
+  (error "Cannot yet handle wcs of type ~A" (type-of wcs)))
 
-(defun wcs-convert-ra-dec-to-pix-xy (wcs ra dec)
-"Convert ra and dec back to xy pixel coordinates
-WARNING - this assumes the normal FITS convention that the first pixel
-is at 1,1.  To use 0-based array indices, add -1 to the returned
-pixel indices."
-  (declare (type wcs-2d wcs)
-	   (type real ra dec))
-  (let ((ra (float ra 1d0))
-	(dec (float dec 1d0)))
-    (cond ((wcs-radec-tan-tpv-p wcs)
-	   (wcs-convert-ra-dec-to-pix-xy-tan-tpv wcs ra dec))
-	  ((wcs-radec-tan-p wcs)  
-	   (wcs-convert-ra-dec-to-pix-xy-tan wcs ra dec))
-	  ((wcs-radec-sin-p wcs)
-	   (wcs-convert-ra-dec-to-pix-xy-sin wcs ra dec))
-	  (t
-	   (error "Cannot yet handle wcs of type ~A" (type-of wcs))))))
-	 
+;; pixel -> RA,Dec
+(defmethod wcs-convert-pix-xy-to-ra-dec (wcs xp yp)
+  (declare (ignore xp yp))
+  (%cannot-handle wcs))
+(defmethod wcs-convert-pix-xy-to-ra-dec ((wcs wcs-radec-tan) xp yp)
+  (%with-doubles (xp yp) (wcs-convert-pix-xy-to-ra-dec-tan wcs xp yp)))
+(defmethod wcs-convert-pix-xy-to-ra-dec ((wcs wcs-radec-tan-tpv) xp yp)
+  (%with-doubles (xp yp) (wcs-convert-pix-xy-to-ra-dec-tan-tpv wcs xp yp)))
+(defmethod wcs-convert-pix-xy-to-ra-dec ((wcs wcs-radec-tan-sip) xp yp)
+  (%with-doubles (xp yp) (wcs-convert-pix-xy-to-ra-dec-tan-sip wcs xp yp)))
+(defmethod wcs-convert-pix-xy-to-ra-dec ((wcs wcs-radec-sin) xp yp)
+  (%with-doubles (xp yp) (wcs-convert-pix-xy-to-ra-dec-sin wcs xp yp)))
 
+;; RA,Dec -> pixel
+(defmethod wcs-convert-ra-dec-to-pix-xy (wcs ra dec)
+  (declare (ignore ra dec))
+  (%cannot-handle wcs))
+(defmethod wcs-convert-ra-dec-to-pix-xy ((wcs wcs-radec-tan) ra dec)
+  (%with-doubles (ra dec) (wcs-convert-ra-dec-to-pix-xy-tan wcs ra dec)))
+(defmethod wcs-convert-ra-dec-to-pix-xy ((wcs wcs-radec-tan-tpv) ra dec)
+  (%with-doubles (ra dec) (wcs-convert-ra-dec-to-pix-xy-tan-tpv wcs ra dec)))
+(defmethod wcs-convert-ra-dec-to-pix-xy ((wcs wcs-radec-tan-sip) ra dec)
+  (%with-doubles (ra dec) (wcs-convert-ra-dec-to-pix-xy-tan-sip wcs ra dec)))
+(defmethod wcs-convert-ra-dec-to-pix-xy ((wcs wcs-radec-sin) ra dec)
+  (%with-doubles (ra dec) (wcs-convert-ra-dec-to-pix-xy-sin wcs ra dec)))
 
-(defun wcs-convert-pix-xy-to-ra-dec (wcs xp yp)
-"Convert  xy pixel coordinates to ra,dec.
-WARNING - this assumes the normal FITS convention that the first pixel
-is at 1,1.  To use 0-based array indices, add +1 to the input pixel
-indices."
-  (declare (type wcs-2d wcs)
-	   (type real xp yp))
-  (let ((xp (float xp 1d0))
-	(yp (float yp 1d0)))
-    (cond ((wcs-radec-tan-tpv-p wcs)
-	   (wcs-convert-pix-xy-to-ra-dec-tan-tpv wcs xp yp))
-	  ((wcs-radec-tan-p wcs)
-	   (wcs-convert-pix-xy-to-ra-dec-tan wcs xp yp))
-	  ((wcs-radec-sin-p wcs)
-	   (wcs-convert-pix-xy-to-ra-dec-sin wcs xp yp))
-	  (t
-	   (error "Cannot yet handle wcs of type ~A" (type-of wcs))))))
+;; pixel -> world xy: linear for any WCS-2D, plus any distortion
+(defmethod wcs-convert-pix-xy-to-world-xy (wcs px py)
+  (declare (ignore px py))
+  (%cannot-handle wcs))
+(defmethod wcs-convert-pix-xy-to-world-xy ((wcs wcs-2d) px py)
+  (%with-doubles (px py)
+    (multiple-value-bind (x y) (%pix-xy-to-linear-xy wcs px py)
+      (values x y t))))
+(defmethod wcs-convert-pix-xy-to-world-xy ((wcs wcs-radec-tan-tpv) px py)
+  (%with-doubles (px py)
+    (multiple-value-bind (x0 y0) (%pix-xy-to-linear-xy wcs px py)
+      (multiple-value-bind (x y) (%tpv-distort wcs x0 y0)
+	(values x y t)))))
+(defmethod wcs-convert-pix-xy-to-world-xy ((wcs wcs-radec-tan-sip) px py)
+  (%with-doubles (px py)
+    (let ((crpix1 (wcs-2d-crpix1 wcs))
+	  (crpix2 (wcs-2d-crpix2 wcs)))
+      (multiple-value-bind (uu vv)
+	  (sip-distort wcs (- px crpix1) (- py crpix2))
+	(multiple-value-bind (x y)
+	    (%pix-xy-to-linear-xy wcs (+ uu crpix1) (+ vv crpix2))
+	  (values x y t))))))
 
-(defun wcs-convert-ra-dec-to-world-xy (wcs ra dec)
-  "convert ra and dec into word xy. Results are in degrees."
-  (declare (type wcs-2d wcs)
-	   (type real ra dec))
-  (multiple-value-bind (px py)
-      (wcs-convert-ra-dec-to-pix-xy wcs ra dec)
-    ;; a little bit roundabout, going from ra,dec -> pix -> world
-    (wcs-convert-pix-xy-to-world-xy wcs px py)))
+;; world xy -> pixel
+(defmethod wcs-convert-world-xy-to-pix-xy (wcs x y)
+  (declare (ignore x y))
+  (%cannot-handle wcs))
+(defmethod wcs-convert-world-xy-to-pix-xy ((wcs wcs-2d) x y)
+  (%with-doubles (x y)
+    (multiple-value-bind (px py) (%linear-xy-to-pix-xy wcs x y)
+      (values px py t))))
+;; distorted: through the sky, where the inverse is already exact
+(defun %distorted-world-xy-to-pix-xy (wcs x y)
+  (%with-doubles (x y)
+    (multiple-value-bind (ra dec) (%tan-plane-to-ra-dec wcs x y)
+      (wcs-convert-ra-dec-to-pix-xy wcs ra dec))))
+(defmethod wcs-convert-world-xy-to-pix-xy ((wcs wcs-radec-tan-tpv) x y)
+  (%distorted-world-xy-to-pix-xy wcs x y))
+(defmethod wcs-convert-world-xy-to-pix-xy ((wcs wcs-radec-tan-sip) x y)
+  (%distorted-world-xy-to-pix-xy wcs x y))
 
+;; RA,Dec -> world xy: the projection alone
+(defmethod wcs-convert-ra-dec-to-world-xy (wcs ra dec)
+  (declare (ignore ra dec))
+  (%cannot-handle wcs))
+(defmethod wcs-convert-ra-dec-to-world-xy ((wcs wcs-radec-tan) ra dec) ;; and TPV, SIP
+  (%with-doubles (ra dec) (%ra-dec-to-tan-plane wcs ra dec)))
+(defmethod wcs-convert-ra-dec-to-world-xy ((wcs wcs-radec-sin) ra dec)
+  (%with-doubles (ra dec) (%ra-dec-to-sin-plane wcs ra dec)))
 
  
  (defun wcs-convert-p-to-x (wcs p1) 
@@ -496,12 +544,15 @@ WARNING - this assumes that the first index is 1, not 0."
     "Convert position angle to unit vector in pixel coordinates.
   PA is measured in degrees from North towards East on the sky.
   PA=0 points North, PA=90 points East.
-  World-XY is tangent plane with North=+Y, East=+X.
+  World-XY is tangent plane with North=+Y, East=+X, unless LONPOLE
+  turns it.
   Returns (values dx dy) as a unit vector in pixel coordinates."
    (declare (type wcs-2d wcs)
 	    (type real pa-degrees))
-   (let* ((pa-rad (* pa-degrees (/ pi 180.0d0)))
-          ;; World direction: x=East, y=North
+   (let* ((pa-rad (- (* pa-degrees (/ pi 180.0d0))
+                     ;; a non-default LONPOLE turns world xy
+                     (%lonpole-offset wcs)))
+          ;; World direction: x=East, y=North (for the default LONPOLE)
           ;; PA from North to East: world-x = sin(PA), world-y = cos(PA)
           (world-dx (/ (sin pa-rad) 3600d0)) ;; 
           (world-dy (/ (cos pa-rad) 3600d0)))

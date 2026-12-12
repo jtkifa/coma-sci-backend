@@ -1484,7 +1484,11 @@ A colormap interpolating linearly in the N x 3 array TABLE.
 Font specs tried, in order, for characters missing from a font.
 Hershey "greek" has Greek letters and symbols such as ×;
 "astrology" has the sun, moon, planet, node and zodiac symbols;
-the system :SANS font covers the rest, e.g. Å and accented letters.
+"mathlow" mathematical symbols such as ≤ ± ∑ ∫ ∂ ∝ ∞ → ∈;
+"symbolic" shapes and signs such as ○ ★ § † ‡ ♠.  The system
+:SANS font covers most of the rest, and
+:MATH (a system font with mathematical symbols, such as STIX Two
+Math) the rest of math text's symbols, such as ⊙ and ≪.
 
 #### `*halo*` *variable*
 
@@ -1503,6 +1507,14 @@ Keyword -> FONT.
 #### `*named-halos*` *variable*
 
 Keyword -> HALO.
+
+#### `*system-fallback-fonts*` *variable*
+
+Font specs tried, in order, for characters missing from a system
+font (*FALLBACK-FONTS* is for Hershey fonts), so text in a system
+font keeps to system fonts: :MATH (STIX Two Math on macOS has every
+symbol of math text, the planets included), then :SANS, and the
+Hershey fonts only as a last resort.
 
 #### `(apply-font canvas font)`
 
@@ -1591,11 +1603,24 @@ for the cl-cairo-hershey-fonts default.
 Word space as a fraction of the em, or NIL
 for *HERSHEY-SPACE-WIDTH*.
 
+#### `(layout-string canvas string font rise x)`
+
+Lay out STRING in FONT, its baseline RISE canvas units above the
+text's, starting at X.  Return values SEGMENTS (see LAYOUT-TEXT), the
+X after it, and the HEIGHT and DEPTH of its ink above and below the
+text's baseline.  An accented letter a Hershey font lacks, such as Å
+or ö, is its base letter with the accent drawn over it.
+
 #### `(layout-text canvas text)`
 
-Lay out TEXT in the current font.  Return a list of segments
-(X STRING FONT RISE), in canvas units from the start of the
-baseline, and the total width.
+Lay out TEXT in the current font.  Return a list of segments, in
+canvas units from the start of the baseline (y up), the total width,
+and the HEIGHT and DEPTH of the ink of its math text (0 without math).
+A segment is (X STRING FONT RISE), text, or (:LINE WIDTH POINTS), a
+polyline WIDTH wide through POINTS, a list of (X . Y) (fraction bars
+and radicals).  TEXT is a string, a MATH-TEXT (see
+TEX), or a list of runs; strings are split into plain and math text
+at `$` signs while *PARSE-MATH* is true.
 
 #### `(make-halo &key color width opacity soft layers)`
 
@@ -1662,7 +1687,8 @@ The weight of a SYSTEM-FONT.
 
 Return values WIDTH ASCENT DESCENT of TEXT (a string or runs) in the
 current font.  WIDTH is the advance; ASCENT and DESCENT are the
-font's, so they do not vary with the characters in TEXT.
+font's, so they do not vary with the characters in TEXT, unless math
+text (a fraction, say) reaches beyond them.
 
 #### `(with-font (canvas spec &key size) &body body)` *macro*
 
@@ -1675,6 +1701,48 @@ Run BODY with halos around text, markers and contours.  SPEC is
 empty (the :DEFAULT halo), MAKE-HALO keywords, as
 (WITH-HALO (:COLOR :BLACK :OPACITY 0.6) ...), or one halo spec
 form, as (WITH-HALO (:DARK) ...) or (WITH-HALO (*MY-HALO*) ...).
+
+## Math text
+
+#### `*math-italic*` *variable*
+
+True: letters in math text are italic, as in TeX (`\mathrm` makes
+them upright).  NIL: they are upright (`\mathit` makes them italic),
+which suits labels such as `$M_{ref}$`.
+
+#### `*math-italic-spacing*` *variable*
+
+Extra space, in em, between italic letters in math text, and between
+an italic letter and an ordinary symbol next to it, as TeX's math
+italic font has wider sidebearings than text italics.  0 sets them
+as tightly as the font does.
+
+#### `*parse-math*` *variable*
+
+True: text strings are split into plain text and math text at `$`
+signs.  NIL: `$` is an ordinary character (TEX still makes math text).
+
+#### `(font-variant font style)`
+
+The font math text uses for STYLE (:RM, :IT, :BF, :SF
+or :TT) when its font is FONT, at FONT's size.
+
+#### `math-text` *structure*
+
+Parsed math text, made by TEX (or from `$...$` in a string); drawn
+wherever text is.
+
+#### `(tex string)`
+
+Math text from STRING, a TeX formula without `$` signs:
+`(TEX "x_i^2")`.
+Text arguments may be math text, a list of runs may contain it, and
+it is drawn whatever *PARSE-MATH* is.
+
+#### `(math-symbol-names)`
+
+The names of the symbol commands of math text (without backslashes),
+in the order of +MATH-SYMBOLS+.
 
 ## Canvases, paths and drawing state
 
@@ -1715,6 +1783,10 @@ saved and restored with the drawing state. `setf` changes it.
 #### `(canvas-height canvas)`
 
 The height of a CANVAS.
+
+#### `(canvas-lock canvas)`
+
+Recursive lock for thread-safe canvas access.
 
 #### `(canvas-open-p canvas)`
 
@@ -2056,9 +2128,36 @@ to subsequent drawing (cairo's argument order).
 
 Move the origin of canvas coordinates by DX, DY.
 
+#### `(with-batched-graphics (canvas) &body body)` *macro*
+
+Execute BODY with graphics commands batched for efficiency.  In
+practice, this means acquiring the canvas lock once and compiling
+primitive calls directly to their fast internal '/tus' variants.
+
+Use this instead of multiple individual drawing calls when many
+operations will be performed in sequence (e.g. building paths with
+many points, drawing many shapes).  Each call listed in
+*BATCHABLE-OPS* is shadowed by a macrolet that expands to the
+lock-free variant, so the transformation happens at compile time
+with no runtime overhead.
+
+Example:
+(with-batched-graphics (canvas)
+(new-path canvas)
+(move-to canvas x0 y0)
+(dolist (pt points)
+(line-to canvas (car pt) (cdr pt)))
+(stroke canvas))
+
 #### `(with-canvas (var output-type destination &rest keys) &body body)` *macro*
 
 Bind VAR to a canvas opened with OPEN-CANVAS, closing it afterward.
+
+#### `(with-canvas-lock (canvas) &body body)` *macro*
+
+Execute BODY with CANVAS's lock held.  Use this when calling /tus
+(thread-unsafe) variants directly for maximum performance.  Safe to
+nest because the lock is recursive.
 
 #### `(with-clip (canvas &key fill-rule) (&body path-forms) &body body)` *macro*
 
@@ -2094,6 +2193,7 @@ Run BODY rotated by RADIANS about the point (X,Y).
 #### `(with-saved-state (canvas) &body body)` *macro*
 
 Run BODY, then restore color, line style, font, transformation and clip.
+Thread-safe: holds the canvas lock for the duration.
 
 #### `(with-scaling (canvas sx &optional sy) &body body)` *macro*
 

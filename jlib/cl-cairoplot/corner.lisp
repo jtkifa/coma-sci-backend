@@ -66,7 +66,7 @@
          (minus (- median (quantile sorted 0.16)))
          ;; two significant figures of the smaller spread set the decimals
          (digits (max 0 (- 1 (floor (log (max 1d-300 (min plus minus)) 10)))))
-         (main (append (if (stringp name) (list name) name)
+         (main (append (if (listp name) name (list name))
                        (list (format nil " = ~,vF" digits median))))
          (up (format nil "+~,vF" digits plus))
          (down (format nil "-~,vF" digits minus))

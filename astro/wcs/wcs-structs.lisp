@@ -16,13 +16,19 @@
   (cd2_2  0d0 :type double-float)
   
   (equinox 0d0 :type double-float)
+  ;; LONPOLE in degrees, the native longitude of the celestial pole, or
+  ;; NIL for the FITS default: 180, or 0 when CRVAL2 is exactly +90.  A
+  ;; non-default value turns the projection plane about CRVAL by
+  ;; LONPOLE-180 deg (see %LONPOLE-OFFSET in wcs.lisp).  LATPOLE has no
+  ;; effect on zenithal projections, so it is not kept.
+  (lonpole nil :type (or null double-float))
   )
 
 ;; a useful helper function
-(defun get-pixel-scale-for-wcs (wcs)
+;; (a method of the WCS protocol in wcs-protocol.lisp)
+(defmethod get-pixel-scale-for-wcs ((wcs wcs-2d))
   "Return the pixel scale in arcseconds for WCS-2D object using
 the determinant of the CD matrix."
-  (declare (type wcs-2d wcs))
   (* 3600d0
      (sqrt 
       (abs
@@ -42,7 +48,6 @@ the determinant of the CD matrix."
 
 ;; TPV as in https://fits.gsfc.nasa.gov/registry/tpvwcs/tpv.html
 ;; NASA calls this RA---TPV but Terapix cals it RA---TAN and adds PV terms
-;; again, we don't do any math
 (defstruct (wcs-radec-tan-tpv (:include wcs-radec-tan))
   (pv1vec (make-array 0 :element-type 'double-float)
    :type (simple-array double-float (*)))
@@ -66,8 +71,6 @@ the determinant of the CD matrix."
   (b nil  :type (or null sip-cor))
   (ap nil :type (or null sip-cor))
   (bp nil :type (or null sip-cor)))
-
-;; FIXME - we can't do any math with the SIPs yet
 
 ;; zenithal polynomial - essentially, SIN is first order
 ;; and higher order polynomial terms are corrections to SIN

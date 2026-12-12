@@ -5,7 +5,7 @@
   :author "JK"
   :license "MIT"
   :version "0.1"
-  :depends-on (#:cl-cairo2 #:cl-cairo-hershey-fonts #:cffi #:float-utils
+  :depends-on (#:cl-cairo2 #:cl-cairo-hershey-fonts #:cffi #:float-features
                #:bordeaux-threads)
   :serial t
   :components ((:file "cl-cairoplot-package")
@@ -15,6 +15,9 @@
                ;; the only file that may refer to cl-cairo2
                (:file "cairo-graphics")
                (:file "fonts")
+               ;; math text: TeX between $ signs
+               (:file "tex-symbols")
+               (:file "mathtext")
                ;; viewport first, so its inline transforms are known
                (:file "viewport")
                (:file "plot-device")

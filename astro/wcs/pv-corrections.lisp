@@ -8,6 +8,12 @@
 NOTE: this isn't much use because we can convert pix to RA,Dec but 
 the inverse transform is a numerical PITA
 
+Coefficients missing from the end of PVEC1, PVEC2 take the TPV
+defaults: PV1_1 and PV2_1 are 1, all others 0, so empty vectors give
+the identity (plain TAN).  See https://fits.gsfc.nasa.gov/registry/tpvwcs/tpv.html
+WCSLIB 8.2 does not apply these defaults, so it disagrees when PVi_1
+is missing.
+
 |#
 (defun do-pv-style-correction (coeff-vec xi eta pvec1 pvec2 &key (use-r nil))
   (declare (type double-float xi eta)
@@ -17,14 +23,23 @@ the inverse transform is a numerical PITA
 	       0d0)))
     (flet ((apply-coeff-vec (pvec a b) ;; a,b are xi,eta, or eta,xi
 	     (loop
-	       for i from 0 below (length pvec)
+	       with sum of-type double-float = 0d0
+	       with npv = (length pvec)
+	       ;; at least up to PV_1, which defaults to 1; at most the
+	       ;; terms TPV defines
+	       for i from 0 below (min (max npv 2) (array-dimension coeff-vec 0))
+	       for pv of-type double-float = (cond ((< i npv) (aref pvec i))
+						   ((= i 1) 1d0) ;; TPV default
+						   (t 0d0))
 	       for apow of-type (integer 0 7) = (aref coeff-vec i 0)
 	       for bpow of-type (integer 0 7) = (aref coeff-vec i 1)
 	       for rpow of-type (integer 0 7) = (aref coeff-vec i 2)
 	       for aa of-type double-float = (expt a apow)
 	       for bb of-type double-float = (expt b bpow)
 	       for rr of-type double-float = (if use-r (expt r rpow) 1d0)
-	       sum  (* (aref pvec i) aa bb rr))))
+	       when (not (zerop pv))
+		 do (incf sum (* pv aa bb rr))
+	       finally (return sum))))
       (values
        (apply-coeff-vec pvec1 xi eta)     ;; new xi, a=xi,b=eta
        (apply-coeff-vec pvec2 eta xi))))) ;; new eta, a=eta,b=xi
@@ -46,7 +61,7 @@ the inverse transform is a numerical PITA
      (0 3 0) ;; PV1_10 * eta^3 +
      (0 0 3) ;; PV1_11 * r^3 +
      (4 0 0) ;; PV1_12 * xi^4 +
-     (4 3 1) ;; PV1_13 * xi^3 * eta +
+     (3 1 0) ;; PV1_13 * xi^3 * eta +
      (2 2 0) ;; PV1_14 * xi^2 * eta^2 +
      (1 3 0) ;; PV1_15 * xi * eta^3 +
      (0 4 0) ;; PV1_16 * eta^4 +
@@ -92,7 +107,8 @@ xp0,yp0 are initial estimates of the pixels, eg obtained by assuming a simple TA
 (defun iteratively-solve-radec-to-pix (wcs ra dec xp0 yp0 pix2ra-func)
   (declare (type wcs-radec-tan wcs)
 	   (type double-float ra dec xp0 yp0)
-	   (type (function (wcs-radec-tan double-float double-float) (values double-float double-float))
+	   (type (function (wcs-radec-tan double-float double-float)
+			   (values double-float double-float &rest t))
 		 pix2ra-func))
   (let ((xp xp0)
 	(yp yp0)

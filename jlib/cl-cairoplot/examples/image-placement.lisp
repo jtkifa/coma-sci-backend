@@ -31,7 +31,7 @@
       (dotimes (i 12)
         (setf (aref small j i)
               (if (and (<= 4 i 6) (<= 7 j 9))
-                  float-utils:+double-float-nan+
+                  float-features:double-float-nan
                   (float (+ (sin (/ i 2)) (cos (/ j 3))) 1d0)))))
     (loop for (interpolation x1) in '((:nearest 0.55) (:bilinear 0.77))
           do (let ((vp (make-viewport d x1 (+ x1 0.19) 0.6 0.86)))

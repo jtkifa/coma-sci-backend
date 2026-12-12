@@ -46,7 +46,7 @@ time:
   (draw-box d :x-label "time (days)" :y-label "flux (mJy)"))
 ```
 
-![](images/tutorial-1.png)
+![](../images/tutorial-1.png)
 
 `plot-error-bars` draws a bar of plus and minus each error at each point;
 `:yerr` gives the vertical errors (one number for all, or a list), `:xerr` the
@@ -85,7 +85,7 @@ data lie on top:
                    ("model ±0.8" :fill (0.92 0.41 0.2 0.25)))))
 ```
 
-![](images/tutorial-2.png)
+![](../images/tutorial-2.png)
 
 Colors are given as names (`:red`, `:dark-gray`), hexadecimal strings
 (`"#2a78d6"`), or lists of red, green, blue and an optional opacity, each from 0
@@ -128,7 +128,7 @@ viewport in place of the device and draws in it:
     (draw-box bottom :x-label "time (days)" :y-label "residual" :y-step 2)))
 ```
 
-![](images/tutorial-3.png)
+![](../images/tutorial-3.png)
 
 Each viewport has its own *window*, the data range it shows, given here with
 `:window` as a list of x from, x to, y from, y to. The panels share their x

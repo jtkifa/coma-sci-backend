@@ -52,7 +52,7 @@ use a few helper functions for repeatable synthetic data:
   (draw-box d :x-label "time" :y-label "signal"))
 ```
 
-![](images/lines-points.png)
+![](../images/lines-points.png)
 
 ## Points colored by value
 
@@ -84,7 +84,7 @@ places a colorbar beside a viewport:
     (draw-box vp :x-label "color index" :y-label "magnitude")))
 ```
 
-![](images/colored-points.png)
+![](../images/colored-points.png)
 
 ## Error bars and bands
 
@@ -127,7 +127,7 @@ counts without drawing:
       (draw-box vp :x-label "x" :title ":cumulative t"))))
 ```
 
-![](images/histograms.png)
+![](../images/histograms.png)
 
 `plot-histogram2d` bins points on a grid and shows the counts as an image; it
 returns the range for a colorbar.
@@ -155,7 +155,7 @@ writes the values at the bar ends:
                :value-label "hours" :title "stacked")))
 ```
 
-![](images/bar-charts.png)
+![](../images/bar-charts.png)
 
 `plot-bars` draws bars at any positions in an existing window, for building
 other charts. `category-ticks` names categories on an axis (positions 0, 1, 2,
@@ -194,7 +194,7 @@ separately, here with `category-ticks`:
                    :title "violins"))))
 ```
 
-![](images/box-violin.png)
+![](../images/box-violin.png)
 
 `box-stats` returns a sample's quartiles, whiskers and outliers, and `kde` its
 density estimate.
@@ -243,7 +243,7 @@ legend entries, top layer first:
                    :title "stacked, :normalize t"))))
 ```
 
-![](images/areas.png)
+![](../images/areas.png)
 
 `stack-series` returns the layers and the stack's range without drawing, to
 set a window first.
@@ -270,7 +270,7 @@ hole; `:labels nil` leaves the names to a legend, using the entries it returns:
                  :position :outside-right)))
 ```
 
-![](images/pies.png)
+![](../images/pies.png)
 
 ## Heatmaps
 
@@ -294,7 +294,7 @@ in gray:
              :value-format (lambda (v) (format nil "~,2F" v)))))
 ```
 
-![](images/heatmap.png)
+![](../images/heatmap.png)
 
 ## Images and colorbars
 
@@ -333,7 +333,7 @@ It returns the range used, for `draw-colorbar`:
     (draw-box vp :x-label "x (pixels)" :y-label "y (pixels)")))
 ```
 
-![](images/image.png)
+![](../images/image.png)
 
 `:transform` places an image by an affine transform from pixel to plot
 coordinates, rotated or sheared if need be, and `:wcs` through a world
@@ -371,7 +371,7 @@ colors each level, and `:negative-dash` dashes the negative ones.
     (draw-box vp :x-label "x" :y-label "y")))
 ```
 
-![](images/contours.png)
+![](../images/contours.png)
 
 `contour-lines` returns the lines of one level as coordinate vectors, for other
 uses.
@@ -410,7 +410,7 @@ spaced streamlines of such a function, with arrowheads showing the direction:
       (draw-box vp :title "plot-streamlines"))))
 ```
 
-![](images/vectors.png)
+![](../images/vectors.png)
 
 ## Polar plots
 
@@ -450,7 +450,7 @@ which need not be 0) and at the rim, and optionally a `:sector`.
       (plot-polar-bars vp bearings windy :bottoms calm :color "#eb6834"))))
 ```
 
-![](images/polar.png)
+![](../images/polar.png)
 
 ## Corner plots
 
@@ -475,7 +475,7 @@ enclosing 1 and 2 sigma of the samples. `:truths` marks known values:
                                 :left 0.14 :bottom 0.13 :top 0.94)))
 ```
 
-![](images/corner.png)
+![](../images/corner.png)
 
 ## 3D surfaces
 
@@ -504,7 +504,7 @@ the surface first:
     (draw-axes3d view :part :front :x-label "x" :y-label "y" :z-label "z")))
 ```
 
-![](images/surface.png)
+![](../images/surface.png)
 
 `plot3d-polyline`, `plot3d-points` and `plot3d-text` draw lines, markers and
 text at 3D points, and `plot-floor-contours` draws contours on the floor of the
@@ -534,4 +534,4 @@ at its first day, the date at midnight. `calendar-to-mjd`, `mjd-to-calendar`,
                 :x-label "2024 (UTC)")))
 ```
 
-![](images/time-axis.png)
+![](../images/time-axis.png)

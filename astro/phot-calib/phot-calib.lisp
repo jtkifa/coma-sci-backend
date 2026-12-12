@@ -41,6 +41,30 @@ where PSFs are ill determined.
 (in-package phot-calib)
 
 
+;; Do NOT let TERAPIX:RUN-SEXTRACTOR flag cosmic rays for photometric
+;; calibration.
+;;
+;; RUN-SEXTRACTOR by default ORs TERAPIX::+COSMIC-RAY-FLAG+ (8192) into FLAGS
+;; for any source IMUTILS:IS-COSMIC-RAY calls a cosmic ray, and our
+;; SEXTRACTOR-REJECT-FLAGS default (#xFFFF) then throws those sources away.
+;; IS-COSMIC-RAY is a sharpness test: FRATIO = (rms neighbor-pixel jump)/flux,
+;; which for a Gaussian star is ~0.244/sigma^2 (sigma in pix), independent of
+;; flux, compared against fixed cuts of 0.2-0.4 tuned on well-sampled CFHT data.
+;; On undersampled images (FWHM < ~2.2 pix, eg ZTF at 1"/pix in good seeing)
+;; real stars have FRATIO 0.3-0.4 and 75-99% of them are flagged.  The cut is
+;; harshest for the brightest stars, so the survivors are a few dozen faint
+;; objects, and zeropoints came out 0.3-1.5 mag too faint (ZTF test set in
+;; ~/scratch/ztf-calib, Dec 2026).  No fixed sharpness cut can separate
+;; stars from cosmic rays when FWHM -> 1 pix.
+;;
+;; Flagging is unnecessary here anyway: only sources matched to a catalog star
+;; within TOL/ARCSEC are used, so a cosmic ray must land on a catalog star to
+;; enter the fit, and the robust (median/Bayesian) offset rejects such outliers.
+(defparameter *flag-cosmic-rays* nil
+  "Passed as :FLAG-COSMIC-RAYS to TERAPIX:RUN-SEXTRACTOR by phot-calib.
+Keep NIL; see the comment above this definition.")
+
+
 
 ;; the structure returned, in case we want more than the headers
 (defstruct phot-calib-result
@@ -566,7 +590,9 @@ The process is
 	    :output-table-file phot-calib-cog-file
 	    :catalog-name phot-calib-catalog-file
 	    :write-cog-to-catalog-headers t
-	    :write-cog-to-image-headers t)))
+	    :write-cog-to-image-headers t
+	    ;; no cosmic flagging - see *FLAG-COSMIC-RAYS*
+	    :flag-cosmic-rays *flag-cosmic-rays*)))
     ;;
     (when (< (terapix:curve-of-growth-nstars scog) min-cog-stars)
       (error "Not enough stars for curve of growth: MIN-COG-STARS=~A but we have just ~A"
@@ -946,7 +972,8 @@ Tests show that values of PHOT_AUTOPARAMS larger than 5,5 capture over
      :deblend-mincont 1.0 ;; don't deblend (eg trails)
      :gain gain
      :phot-autoparams phot-autoparams
-     :phot-apertures phot-apertures) 
+     :phot-apertures phot-apertures
+     :flag-cosmic-rays *flag-cosmic-rays*) ;; no cosmic flagging - see *FLAG-COSMIC-RAYS*
     ;;
     (let* ((shash (terapix:read-sextractor-catalog 
 		   phot-calib-catalog-file-fullpath))		   
@@ -1304,7 +1331,8 @@ The process is
      :md5-avoid-rerun md5-avoid-rerun
      :deblend-mincont 1.0 ;; don't deblend (eg trails)
      :satur-level satur-level
-     :phot-apertures (list aperture))
+     :phot-apertures (list aperture)
+     :flag-cosmic-rays *flag-cosmic-rays*) ;; no cosmic flagging - see *FLAG-COSMIC-RAYS*
     ;;
     (let* ((shash (terapix::add-neighbor-dist-to-sextractor-catalog
 		   (terapix:read-sextractor-catalog 

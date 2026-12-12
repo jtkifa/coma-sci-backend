@@ -78,9 +78,9 @@
   (let ((filter (cf:read-fits-header fits-file "FILTER" :extension 1)))
     (when (or (not filter) (not (stringp filter)) (< (length filter) 1))
       (error "FILTER keyword not found in ZTF image ~A" fits-file))
-    ;; ZTF filters: ZTF_g, ZTF_r, ZTF_i
+    ;; ZTF filters: ZTF_g, ZTF_r, ZTF_i  - they are calibrated to PS1 system
     (cond ((or (equalp filter "ZTF_g") (equalp filter "ZTF g") (equalp filter "g")) 
-           :gsdss) ;; ZTF g is close to SDSS g
+           :gsdss) ;; ZTF g is close to SDSS g 
           ((or (equalp filter "ZTF_r") (equalp filter "ZTF r") (equalp filter "r"))
            :rsdss) ;; ZTF r is close to SDSS r
           ((or (equalp filter "ZTF_i") (equalp filter "ZTF i") (equalp filter "i"))
@@ -161,11 +161,66 @@
 ;; from the sky noise only with the whole-exposure reading (20.87); a per-second
 ;; reading gives 24.56.  Treating it as per second made every ZTF magnitude
 ;; 2.5 log10(30) = 3.69 mag too faint.
+;;
+;; PS1 -> SDSS.  ZPMED is the median of (m_PS1 - m_inst) over the ZTF
+;; calibrators, a PS1-system zeropoint.  MAGZP+CLRCOEFF is the color-term fit
+;;    m_PS1 - m_inst = MAGZP + CLRCOEFF * (g-r)_PS1.
+;;
+;; Our standard filters for ZTF are :xSDSS (our name for the AB bands), and
+;; phot-calib calibrates :xSDSS by color-transforming PS1 catalog mags to
+;; SDSS (phot-calib/mag-trans.lisp, Tonry et al 2012), so PCZPMAG is
+;; effectively ZP_PS1 + T(c) at the median color c of the calibrators.  To be
+;; consistent we return ZPMED + T(c) here.  c is not in the header, but since
+;; ZPMED ~ MAGZP + CLRCOEFF*c, it is estimated as (ZPMED-MAGZP)/CLRCOEFF.  On a
+;; 52-frame test (~/scratch/ztf-calib, Dec 2026) this matched our own
+;; SDSS-minus-PS1 ZP to ~0.013 mag rms in g (vs ~0.035 using a fixed c=0.6).
+;; In r and i T(c) is nearly color independent (~0.027 and ~0.005).
+
+;; PS1 -> SDSS transforms  x_SDSS = x_PS1 + a0 + a1*c + a2*c^2, c=(g-r)_PS1.
+;; DUPLICATED from phot-calib/mag-trans.lisp MAG-TRANS-FUNC-PS1-TO-xSDSS
+;; (instrument-id cannot depend on phot-calib); keep the two in step.
+(defparameter *ztf-ps1-to-sdss-coeffs*
+  '((:gsdss  0.013               0.145 0.019)
+    (:rsdss  0.0223 0.004 0.007) ;; = -0.001 + 0.0233 DRAVG correction
+    (:isdss -0.005               0.011 0.010)))
+
+(defparameter *ztf-default-calibrator-color* 0.6d0
+  "Typical median (g-r)_PS1 of ZTF calibrators, used when it can't be
+estimated from the header.")
+
+(defparameter *ztf-sdss-conversion-error* 0.01d0
+  "Error (mag) added in quadrature for the PS1->SDSS zeropoint conversion.")
+
+(defun %ztf-calibrator-color (fits-file)
+  "Estimate the median (g-r)_PS1 of the ZTF calibrators from
+(ZPMED-MAGZP)/CLRCOEFF.  Falls back to *ZTF-DEFAULT-CALIBRATOR-COLOR* when
+CLRCOEFF is too small to divide by, and clamps to a sane stellar range."
+  (let ((zpmed    (cf:read-fits-header fits-file "ZPMED" :extension 1))
+        (magzp    (cf:read-fits-header fits-file "MAGZP" :extension 1))
+        (clrcoeff (cf:read-fits-header fits-file "CLRCOEFF" :extension 1)))
+    (if (and (realp zpmed) (realp magzp) (realp clrcoeff)
+             (> (abs clrcoeff) 0.03))
+        (max 0.2d0 (min 1.5d0 (/ (- zpmed magzp) clrcoeff)))
+        *ztf-default-calibrator-color*)))
+
+(defun %ztf-ps1-to-sdss-zp-offset (inst fits-file)
+  "ZP_SDSS - ZP_PS1 for FITS-FILE's filter at the calibrators' color, or NIL
+if the filter has no transform."
+  (let ((coeffs (cdr (assoc (get-standard-filter-for-instrument inst fits-file)
+                            *ztf-ps1-to-sdss-coeffs*)))
+        (c (%ztf-calibrator-color fits-file)))
+    (when coeffs
+      (destructuring-bind (a0 a1 a2) coeffs
+        (+ a0 (* a1 c) (* a2 c c))))))
+
 (defmethod get-calibrated-zeropoint-for-instrument
     ((inst ztf-quadrant) fits-file
      &key extension
        (flux-units :adu)
        (exposure   :one-second))
+  "ZTF's ZPMED converted from PS1 to our :xSDSS system (see comments above).
+EXPOSURE :EXPTIME gives the zeropoint for total counts (ZPMED as is);
+:ONE-SECOND gives it for counts/sec, ZP - 2.5 log10(EXPTIME)."
   (declare (type (member :adu :electrons) flux-units)
            (type (member :one-second :exptime) exposure)
            (ignore extension))
@@ -175,12 +230,14 @@
          (zp-err   (if (and zprmsall nmatches (plusp nmatches))
                        (/ zprmsall (sqrt nmatches))
                        0.02d0)) ;; fallback error estimate
+         (sdss-offset (ignore-errors (%ztf-ps1-to-sdss-zp-offset inst fits-file)))
          (gain     (get-gain-for-instrument inst fits-file))
          (exptime  (get-exptime-for-instrument inst fits-file)))
     ;;
-    (when (and zpmed gain exptime)
-      ;; ZPMED is zeropoint in ADU for the whole exposure (no color term)
-      (let ((zp zpmed))
+    (when (and zpmed sdss-offset gain exptime)
+      ;; ZPMED is zeropoint in ADU for the whole exposure (no color term),
+      ;; shifted from PS1 to our :xSDSS system
+      (let ((zp (+ zpmed sdss-offset)))
         ;; convert to electrons if requested: ZP_e = ZP_adu + 2.5 log(gain)
         (when (eq flux-units :electrons)
           (incf zp (* +2.5d0 (log gain 10))))
@@ -188,7 +245,8 @@
         (when (eq exposure :one-second)
           (decf zp (* +2.5d0 (log exptime 10))))
         ;;
-        (values zp zp-err)))))
+        (values zp (sqrt (+ (expt zp-err 2)
+                            (expt *ztf-sdss-conversion-error* 2))))))))
 
 ;; bright flux limit uses saturation from header
 (defmethod get-bright-flux-limit-for-instrument ((inst ztf-quadrant) fits-file)

@@ -66,11 +66,17 @@
    #:*hershey-space-width*
    #:*named-fonts* #:define-named-font #:*default-font* #:parse-font
    #:apply-font #:set-font #:with-font
-   #:canvas-font #:current-font #:*fallback-fonts* #:layout-text
+   #:canvas-font #:current-font #:*fallback-fonts* #:*system-fallback-fonts*
+   #:layout-text
    #:halo #:make-halo #:copy-halo #:halo-p #:halo-color #:halo-width
    #:halo-opacity #:halo-layers #:*named-halos* #:define-named-halo #:parse-halo
    #:*halo* #:with-halo #:halo-layer-list #:do-halo-layers #:stroke-halo
-   #:text-size #:put-text
+   #:text-size #:put-text #:layout-string
+
+   ;; tex-symbols.lisp, mathtext.lisp
+   #:math-symbol-names #:*parse-math* #:*math-italic* #:*math-italic-spacing*
+   #:tex #:math-text
+   #:font-variant
 
    ;; plot-device.lisp
    #:plot-device #:device-aspect #:device-viewport #:device-entered-viewport

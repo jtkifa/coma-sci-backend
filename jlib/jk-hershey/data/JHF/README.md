@@ -53,6 +53,13 @@ with `(hershey-ttf:write-ttf font path :mode :stroked)` or `:single-line`.
 | cyrilc_1 | Cyrillic Complex, А–Щ only | Unicode Cyrillic |
 | japanese | 26 kanji, hiragana, katakana | Unicode |
 | astrology | Sun, Moon, planets, nodes, zodiac (no Libra) + italic Latin | Unicode symbols |
-| markers, mathlow, mathupp, meteorology, music, symbolic | Symbols | ASCII slots (font-specific, like a Symbol font) |
+| mathlow / mathupp | Math symbols, with lowercase / uppercase Simplex letters | Unicode math (± × ≤ ∑ ∫ ∂ ∇ ∝ ∞ ⊂ ∈ → …) |
+| symbolic | Shapes, map symbols, card suits, ligatures | Unicode (○ □ △ ● ★ ⚓ § † ‡ ♠ ℘ ﬁ …) |
+| markers, meteorology, music | Symbols | ASCII slots (font-specific, like a Symbol font) |
 
 Slot layouts are defined in `*jhf-layouts*` in `hershey-convert.lisp`.
+Glyphs with no Unicode equivalent (large delimiters and radicals, stroke
+pieces, pictures) are kept in the Private Use Area at U+E000 + slot, e.g.
+mathlow's large integral (slot 113) is U+E071.  `*jhf-aliases*` gives some
+glyphs extra code points: mathlow's ≤ (drawn ≦) is also U+2266, its - is
+also the minus sign U+2212, and so on.

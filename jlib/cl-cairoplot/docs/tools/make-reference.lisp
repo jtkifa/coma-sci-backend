@@ -44,6 +44,8 @@
     ("colors" "Colors")
     ("colormaps" "Colormaps")
     ("fonts" "Fonts, text and halos")
+    ("mathtext" "Math text")
+    ("tex-symbols" "Math text")
     ("cairo-graphics" "Canvases, paths and drawing state")
     ("cl-cairoplot-gtk" "Windows (system cl-cairoplot-gtk)")
     ("demo" "Windows (system cl-cairoplot-gtk)"))

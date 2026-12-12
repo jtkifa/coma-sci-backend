@@ -13,6 +13,9 @@ local function png_width(path)
 end
 
 function Image(image)
+  -- the chapters say ../images/ (right from docs/src/, so GitHub shows the
+  -- pictures); Pandoc runs in docs/
+  if image.src:sub(1, 10) == "../images/" then image.src = image.src:sub(4) end
   if not image.attributes.width then
     local width = png_width(image.src)
     if width then image.attributes.width = tostring(math.floor(width / 2)) .. "px" end

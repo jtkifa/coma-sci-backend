@@ -381,6 +381,66 @@
   "astrology: planets, nodes and zodiac in punctuation slots; Latin letters
    and digits are a complex italic.")
 
+(defun private-use (&rest codes)
+  "Overrides putting the glyphs in slots CODES, which have no Unicode
+   equivalent, in the Private Use Area at U+E000 + slot, so they are kept."
+  (loop for code in codes collect (cons code (+ #xE000 code))))
+
+(defun private-use-range (start end)
+  (apply #'private-use (loop for code from start to end collect code)))
+
+(defparameter *math-common*
+  (append (slot-overrides 33 "±∓×⋅")
+          (slot-overrides 38 "≤≥")
+          (slot-overrides 58 "∏∑")
+          (slot-overrides 63 "≠≡")
+          (slot-overrides 94 "∝∞°")
+          (slot-overrides 98 "√")
+          (slot-overrides 100 "⊂∪⊃∩∈→↑←↓∂∇")
+          (slot-overrides 112 "∫")
+          (slot-overrides 118 "∃ℵ÷‖⊥")
+          (slot-overrides 124 "∠")
+          (slot-overrides 126 "∴∼")
+          ;; large radicals, integral, parentheses and brackets
+          (private-use 99 111 113 114 115 116 117))
+  "mathlow, mathupp: the symbols both share.  Digits, ( ) * + , - . /
+   < = > [ \\ ] and % are ASCII.")
+
+(defparameter *mathlow*
+  (append (loop for code from 65 to 90 collect (cons code (+ code 32)))
+          (slot-overrides 97 "$")
+          *math-common*)
+  "mathlow: lowercase letters in the uppercase slots, $ in slot 97,
+   braces in their own slots.")
+
+(defparameter *mathupp*
+  (append (slot-overrides 97 "∗")
+          (slot-overrides 125 "{")
+          (private-use 123)               ; a stray ]
+          *math-common*)
+  "mathupp: uppercase letters; an asterisk operator in slot 97, and a
+   left brace in slot 125 (no right brace).")
+
+(defparameter *symbolic*
+  (append (private-use-range 33 64)       ; stroke pieces: lines and arcs
+          (slot-overrides 65 "•")
+          (private-use 66 67 68 69)       ; arc, dashes, bracket, chevron
+          (slot-overrides 70 "⏚▽○□△◇☆+×∗●■▲◀▼▶⚑")
+          (private-use 87)                ; ship
+          (slot-overrides 88 "⚓")
+          (private-use 89)
+          (slot-overrides 90 "⚒")
+          (private-use 91 93)             ; tower, wreck
+          (slot-overrides 94 "✙©✡")
+          (private-use 97 98 99 100 101 102 103) ; bell, palm, trees, marsh, square
+          (slot-overrides 104 "☘§†‡∴♠♡♢♣")
+          (private-use 113 114 115 116 117 118) ; large braces, parentheses, radical
+          (slot-overrides 119 "℘ﬀﬁﬂﬃﬄ")
+          (private-use 125)
+          (slot-overrides 126 "★~"))
+  "symbolic: shapes, map symbols, card suits, ligatures and pieces.
+   Only the backslash (slot 92) stays ASCII.")
+
 (defparameter *jhf-layouts*
   `(("greekc" . ,*greek-alphabetic*)
     ("greeks" . ,*greek-alphabetic*)
@@ -389,11 +449,24 @@
     ("cyrillic" . ,*cyrillic-phonetic*)
     ("cyrilc_1" . ,*cyrillic-alphabetic*)
     ("japanese" . ,*japanese*)
-    ("astrology" . ,*astrology*))
+    ("astrology" . ,*astrology*)
+    ("mathlow" . ,*mathlow*)
+    ("mathupp" . ,*mathupp*)
+    ("symbolic" . ,*symbolic*))
   "File stem -> slot override alist.  Unlisted fonts are plain ASCII.")
 
+(defparameter *math-aliases*
+  '((#\≤ #\≦) (#\≥ #\≧) (#\- #\−) (#\⋅ #\·) (#\‖ #\∥) (#\∼ #\~))
+  "mathlow, mathupp: glyphs that also serve other code points.")
+
+(defparameter *jhf-aliases*
+  `(("mathlow" . ,*math-aliases*)
+    ("mathupp" . ,*math-aliases*))
+  "File stem -> list of (CHAR ALIAS...): the glyph of CHAR is also
+   given each ALIAS's code point.")
+
 (defparameter *jhf-symbol-fonts*
-  '("markers" "mathlow" "mathupp" "meteorology" "music" "symbolic")
+  '("markers" "meteorology" "music")
   "Symbol fonts with no Unicode mapping: glyphs stay in their ASCII
    slots (including 127), like a classic Symbol font.")
 
@@ -402,6 +475,24 @@
   (let ((overrides (cdr (assoc stem *jhf-layouts* :test #'string=))))
     (jhf-layout overrides
                 :keep-del (member stem *jhf-symbol-fonts* :test #'string=))))
+
+(defun add-aliases (font stem)
+  "Give FONT's glyphs the extra code points *JHF-ALIASES* lists for STEM."
+  (loop for (char . aliases) in (cdr (assoc stem *jhf-aliases* :test #'string=))
+        for glyph = (find (char-code char) (parsed-font-glyphs font)
+                          :key #'parsed-glyph-unicode)
+        do (unless glyph
+             (error "~A has no glyph for ~C to alias." stem char))
+           (dolist (alias aliases)
+             (when (find (char-code alias) (parsed-font-glyphs font)
+                         :key #'parsed-glyph-unicode)
+               (error "~A: alias ~C is already a glyph." stem alias))
+             (let ((copy (copy-parsed-glyph glyph)))
+               (setf (parsed-glyph-unicode copy) (char-code alias)
+                     (parsed-glyph-encoding copy) (char-code alias))
+               (setf (parsed-font-glyphs font)
+                     (append (parsed-font-glyphs font) (list copy))))))
+  font)
 
 ;;; ============================================================
 ;;; Binary Writer (little-endian)
@@ -538,7 +629,8 @@
 (defun convert-jhf-to-binary (jhf-path binary-path)
   "Parse JHF file using its layout from *JHF-LAYOUTS* and write binary font."
   (let* ((stem (pathname-name jhf-path))
-         (font (parse-jhf-file jhf-path :mapping (jhf-mapping stem))))
+         (font (add-aliases (parse-jhf-file jhf-path :mapping (jhf-mapping stem))
+                            stem)))
     (format t "~&Parsed ~A: ~D glyphs~%"
             (parsed-font-name font)
             (length (parsed-font-glyphs font)))

@@ -332,7 +332,7 @@
                        (dotimes (k (array-total-size counts) a)
                          (let ((c (row-major-aref counts k)))
                            (setf (row-major-aref a k)
-                                 (if (zerop c) float-utils:+double-float-nan+ c))))))))
+                                 (if (zerop c) float-features:double-float-nan c))))))))
       (multiple-value-bind (lo hi)
           (plot-image device image :colormap colormap :scale scale :reverse reverse
                                    :vmin (or vmin 0)

@@ -46,7 +46,7 @@
 
 (defmacro with-backend-floats (&body body)
   "Run BODY with float traps masked, for calls into cairo."
-  `(float-utils:with-float-traps-masked (:all t) ,@body))
+  `(float-features:with-float-traps-masked t ,@body))
 
 ;;; ============================================================
 ;;; Thread Safety Infrastructure
@@ -954,6 +954,11 @@
    :ITALIC or :OBLIQUE; WEIGHT is :NORMAL or :BOLD."
   (with-backend-floats
     (cl-cairo2:select-font-face family slant weight (%context canvas))))
+
+(defun hershey-default-pen-width ()
+  "The stroke width of Hershey fonts whose pen width is not given, as a
+   fraction of the em."
+  cl-cairo-hershey-fonts:*default-pen-width*)
 
 (defun/tus set-hershey-font (canvas name
                              &key (pen-width cl-cairo-hershey-fonts:*default-pen-width*))

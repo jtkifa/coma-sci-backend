@@ -8,7 +8,8 @@ of cl-cairoplot does not depend on it.
 ## Requirements
 
 - The system `cl-ez-gtk-server`, a Common Lisp toolkit for GTK 4 user
-  interfaces, with its canvas (`cl-ez-gtk-server/canvas`).
+  interfaces, with its canvas (`cl-ez-gtk-server/canvas`), from
+  [cl-ez-gtk-server](https://github.com/jetmonk/cl-ez-gtk-server).
 - GTK-server built for GTK 4 (`gtk-server-gtk4` on the `PATH`), as described
   in the manual of cl-ez-gtk-server.
 
@@ -39,7 +40,7 @@ not running. Everything else works as for other devices:
 (close-device *w*)
 ```
 
-![The window's contents](images/window.png)
+![The window's contents](../images/window.png)
 
 Each plotting call appears in the window as soon as it is made, from the REPL
 or from a running program, so a plot can be built up interactively, or show

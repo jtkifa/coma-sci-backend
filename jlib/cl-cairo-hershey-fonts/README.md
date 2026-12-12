@@ -1,7 +1,7 @@
 # cl-cairo-hershey-fonts
 
-Draw text with the Hershey fonts from `jlib/jk-hershey` (`hershey-fonts`)
-in cl-cairo2, as thread-safe Cairo user fonts.
+Draw text with the Hershey fonts of the `hershey-fonts` system in
+cl-cairo2, as thread-safe Cairo user fonts.
 
 ```lisp
 (asdf:load-system "cl-cairo-hershey-fonts")
@@ -20,13 +20,9 @@ in cl-cairo2, as thread-safe Cairo user fonts.
 - Thread-safe across separate contexts/surfaces: the callbacks use no
   shared mutable state (unlike cl-cairo2's `user-font-face`).
 
-## Future direction
+## Used by
 
-Intended as the text component of a general cl-cairo2 graphing package to
-replace the antiquated PGPLOT (`cl-pgplot/`). The Hershey fonts are what
-PGPLOT itself uses, so plots could keep PGPLOT's look (and its Greek and
-astronomical symbols) while gaining Cairo's PNG/PDF/SVG output and
-antialiasing.
-
-`astro/fits-stamp-cairo` is stable and deliberately does **not** use this
-package; it keeps its toy "DejaVu Sans" fonts.
+[cl-cairoplot](https://github.com/jetmonk/cl-cairoplot), a plotting library
+modeled on PGPLOT, uses these fonts as its default typeface, so its plots
+keep PGPLOT's look (and its Greek and astronomical symbols) while gaining
+Cairo's PNG, PDF and SVG output and antialiasing.

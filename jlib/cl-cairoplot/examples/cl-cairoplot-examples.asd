@@ -45,6 +45,8 @@
                (:file "shapes-and-rotation")
                (:file "skewed-coordinates")
                (:file "fonts-and-text")
+               (:file "math-text")
+               (:file "math-system-font")
                (:file "markers")
                (:file "astronomical-symbols")
                (:file "images")

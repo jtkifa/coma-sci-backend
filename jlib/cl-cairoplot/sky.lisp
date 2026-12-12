@@ -120,7 +120,7 @@
    closed polygon in the plane, or NIL if the projection is unbounded.")
   (:method ((p sky-projection)) nil))
 
-(defun nan2 () (values float-utils:+double-float-nan+ float-utils:+double-float-nan+))
+(defun nan2 () (values float-features:double-float-nan float-features:double-float-nan))
 
 ;;; The methods for each projection work in its frame's longitude and
 ;;; latitude; these convert from and to equatorial.
@@ -580,7 +580,7 @@
                  (ny (max 1 (ceiling (- yb ya) step)))
                  (dx (/ (- xb xa) nx)) (dy (/ (- yb ya) ny))
                  (out (make-array (list ny nx) :element-type 'double-float
-                                               :initial-element float-utils:+double-float-nan+)))
+                                               :initial-element float-features:double-float-nan)))
             (flet ((at (i j) (float (aref array j i) 1d0)))
               (dotimes (q ny)
                 (dotimes (p nx)
@@ -596,7 +596,7 @@
                                (let ((i (round i)) (j (round j)))
                                  (if (and (< -1 i w) (< -1 j h))
                                      (at i j)
-                                     float-utils:+double-float-nan+)))
+                                     float-features:double-float-nan)))
                               (:bilinear
                                ;; within half a pixel of the edge, clamp
                                (if (and (<= -0.5 i (- w 0.5)) (<= -0.5 j (- h 0.5)))
@@ -607,7 +607,7 @@
                                           (fi (- i i0)) (fj (- j j0)))
                                      (+ (* (- 1 fi) (- 1 fj) (at i0 j0)) (* fi (- 1 fj) (at i1 j0))
                                         (* (- 1 fi) fj (at i0 j1)) (* fi fj (at i1 j1))))
-                                   float-utils:+double-float-nan+))))))))
+                                   float-features:double-float-nan))))))))
             (values out (list xa xb) (list ya yb)))))))))
 
 ;;; ============================================================
