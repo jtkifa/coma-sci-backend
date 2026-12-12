@@ -364,6 +364,15 @@ image.fits[0]."))
 FLUX-UNITS can be :ADU or :ELECTRONS
 EXPOSURE   can be :ONE-SECOND or :EXPTIME
 
+     ONE-SECOND means that we pretend the exposure has a 1 second
+         exptime, and no subsequent adjustment is made,
+         so MAG_OBJ = ZP - 2.5 log10(flux)
+     EXPTIME means that this is the zeropoint for a 1s exposure,
+         so MAG_OBJ = ZP - 2.5 log10(flux) - 2.5 log10(exptime)
+
+     In each case, flux is in adu or electrons depending on the value
+     of FLUX-UNITS keyword.
+         
 Return (VALUES ZP ZP-ERR) or NIL if no zeropoint available."))
 
 (defgeneric is-image-reduced-for-instrument
